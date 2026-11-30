@@ -36,7 +36,7 @@
        workflows add. KsyrtVersion is the CI package an edit to Ksyrt is published as: bump it when
        the app needs a newer Ksyrt, or CI builds against the old one. -->
   <PropertyGroup>
-    <KsyrtVersion>0.1.0-ci.2</KsyrtVersion>
+    <KsyrtVersion>0.1.0</KsyrtVersion>
     <KsyrtProject>$(MSBuildThisFileDirectory)..\..\ksyrt\Ksyrt\Ksyrt.csproj</KsyrtProject>
     <KsyrtFromProject Condition="'$(KsyrtFromProject)' == '' and '$(GITHUB_ACTIONS)' != 'true' and Exists('$(KsyrtProject)')">true</KsyrtFromProject>
   </PropertyGroup>
@@ -52,6 +52,8 @@
     <Content Include="Schemas\**\*.json" CopyToOutputDirectory="PreserveNewest" />
     <!-- Preset recipes; RecipeFolderStore enumerates them from the output folder. -->
     <Content Include="Recipes\**\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Kaitai Struct formats the app ships with, read by Ksyrt. -->
+    <Content Include="Formats\**\*.ksy" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

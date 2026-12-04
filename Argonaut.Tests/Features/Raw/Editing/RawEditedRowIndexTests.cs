@@ -349,11 +349,11 @@ public class RawEditedRowIndexTests
     public async Task ScanMustBeCompleteBeforeEditsAreLayeredOn()
     {
         var source = new MemoryByteSource(Bytes("alpha\n"));
-        var index = RawSegmentIndex.StartIndexing(source, 80);
+        var index = RawSegmentIndex.StartIndexing(source, 80, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         // The guard itself: an index that has not finished is refused.
-        var unfinished = RawSegmentIndex.StartIndexing(new MemoryByteSource(new byte[8 * 1024 * 1024]), 80);
+        var unfinished = RawSegmentIndex.StartIndexing(new MemoryByteSource(new byte[8 * 1024 * 1024]), 80, cancellationToken: TestContext.Current.CancellationToken);
         if (!unfinished.AllItemsPublished)
         {
             Assert.Throws<ArgumentException>(() =>
@@ -705,7 +705,7 @@ public class RawEditedRowIndexTests
         Assert.Equal(8, document.Rows.BytesScannedInLastEdit);
         Assert.Equal(1, document.Rows.HeldLines);
 
-        var fresh = RawSegmentIndex.StartIndexing(new MemoryByteSource(document.Oracle.ToArray()), 80);
+        var fresh = RawSegmentIndex.StartIndexing(new MemoryByteSource(document.Oracle.ToArray()), 80, cancellationToken: TestContext.Current.CancellationToken);
         await fresh.IndexingTask;
         Assert.Equal(fresh.RowCount, document.Rows.RowCount);
         foreach (int row in new[] { 0, 11, 12, 13, 5000, fresh.RowCount - 3, fresh.RowCount - 2, fresh.RowCount - 1 })
@@ -1085,13 +1085,13 @@ public class RawEditedRowIndexTests
     {
         byte[] text = Bytes("alpha\nbeta\n");
         var source = new MemoryByteSource(text);
-        var scan = RawSegmentIndex.StartIndexing(source, 80);
+        var scan = RawSegmentIndex.StartIndexing(source, 80, cancellationToken: TestContext.Current.CancellationToken);
         await scan.IndexingTask;
         var rows = new RawEditedRowIndex(scan, new RawPieceTable(source));
 
         // The same bytes, still arriving, so the scan over them cannot have finished.
         var arriving = new GrowingByteSource(text);
-        var unfinished = RawSegmentIndex.StartIndexing(arriving, 16);
+        var unfinished = RawSegmentIndex.StartIndexing(arriving, 16, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(unfinished.AllItemsPublished);
 
         Assert.Throws<ArgumentException>(() => rows.RewrapOnto(unfinished));

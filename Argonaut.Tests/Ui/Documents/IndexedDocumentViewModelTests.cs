@@ -150,7 +150,7 @@ public class IndexedDocumentViewModelTests
         var doc = new TestDocument { AttachedSession = new RecordingSession(order) { IndexingTask = tcs.Task } };
 
         doc.MonitorIndexing();
-        tcs.SetCanceled();
+        tcs.SetCanceled(TestContext.Current.CancellationToken);
 
         await WaitUntilAsync(() => doc.FailedWasCalled);
 
@@ -236,11 +236,11 @@ public class IndexedDocumentViewModelTests
 
         doc.MonitorIndexing();
         session.IndexingTask = new TaskCompletionSource().Task;
-        retired.SetCanceled();
+        retired.SetCanceled(TestContext.Current.CancellationToken);
 
         await Task.Yield();
         await Task.Yield();
-        await Task.Delay(20);
+        await Task.Delay(20, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(doc.FailedWasCalled);
         Assert.False(doc.CompletedWasCalled);

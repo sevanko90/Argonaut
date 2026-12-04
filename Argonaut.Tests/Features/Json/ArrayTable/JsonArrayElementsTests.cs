@@ -117,7 +117,7 @@ public class JsonArrayElementsTests
         byte[] json = Encoding.UTF8.GetBytes("[" + string.Join(",", Enumerable.Range(0, 60_000).Select(i => $"{{\"i\":{i}}}")) + "]");
         var expected = ElementStarts(json);
         var growing = new GrowingByteSource(json, initiallyAvailable: json.Length / 2);
-        var index = JsonSparseIndex.StartIndexing(growing);
+        var index = JsonSparseIndex.StartIndexing(growing, cancellationToken: TestContext.Current.CancellationToken);
         var reader = new JsonTreeReader(growing);
         var elements = new JsonArrayElements(index, reader, new JsonTreeText(growing, index.Structure, reader));
 

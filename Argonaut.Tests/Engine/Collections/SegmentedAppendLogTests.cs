@@ -85,7 +85,7 @@ public class SegmentedAppendLogTests
         {
             for (int i = 0; i < n; i++)
                 log.Add(((long)i << 20) ^ i);
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         var readers = Enumerable.Range(0, 3).Select(seed => Task.Run(() =>
         {

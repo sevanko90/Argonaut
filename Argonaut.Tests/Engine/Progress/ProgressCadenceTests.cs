@@ -50,9 +50,9 @@ public sealed class ProgressCadenceTests
 
         Task indexing = scanner switch
         {
-            "json" => JsonSparseIndex.StartIndexing(source, reporter).IndexingTask,
-            "raw" => RawSegmentIndex.StartIndexing(source, 160, reporter).IndexingTask,
-            _ => FileOffsetIndex.StartIndexing(source, reporter).IndexingTask,
+            "json" => JsonSparseIndex.StartIndexing(source, reporter, cancellationToken: TestContext.Current.CancellationToken).IndexingTask,
+            "raw" => RawSegmentIndex.StartIndexing(source, 160, reporter, cancellationToken: TestContext.Current.CancellationToken).IndexingTask,
+            _ => FileOffsetIndex.StartIndexing(source, reporter, cancellationToken: TestContext.Current.CancellationToken).IndexingTask,
         };
         await indexing;
 

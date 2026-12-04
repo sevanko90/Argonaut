@@ -68,7 +68,7 @@ public class FindControllerTests
 
             // Completes without throwing: the reveal observes the linked token and the
             // controller swallows the cancellation.
-            await find.WaitAsync(TimeSpan.FromSeconds(5));
+            await find.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             Assert.Empty(navigator.Revealed);
 
             controller.Detach();
@@ -142,7 +142,7 @@ public class FindControllerTests
             var newTerm = controller.FindAsync("needle", direction: 1);
 
             // Both presses finish while the old scan is still held part way through the file.
-            await Task.WhenAll(waitingForAbsent, newTerm).WaitAsync(TimeSpan.FromSeconds(10));
+            await Task.WhenAll(waitingForAbsent, newTerm).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             Assert.Equal(new SearchMatch(100, 6), Assert.Single(navigator.Revealed));
         }
@@ -191,7 +191,7 @@ public class FindControllerTests
             _ = controller.FindAsync("first", direction: 1);
             _ = controller.FindAsync("second", direction: 1);
 
-            await controller.StopSearchAndWaitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            await controller.StopSearchAndWaitAsync().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
             // Nothing is left holding the file: on Windows this delete would fail otherwise.
             File.Delete(path);

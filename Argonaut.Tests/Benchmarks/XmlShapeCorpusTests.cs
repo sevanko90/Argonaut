@@ -129,7 +129,7 @@ public class XmlShapeCorpusTests
             XmlShapeCorpus.Write(path, shape, Size);
 
             using var file = new MMapFile(path);
-            var index = XmlSparseIndex.StartIndexing(file);
+            var index = XmlSparseIndex.StartIndexing(file, cancellationToken: TestContext.Current.CancellationToken);
             await index.IndexingTask;
 
             Assert.Null(index.Failure);
@@ -157,7 +157,7 @@ public class XmlShapeCorpusTests
             XmlShapeCorpus.Write(path, shape, 16 * Size);
 
             using var file = new MMapFile(path);
-            var index = XmlSparseIndex.StartIndexing(file);
+            var index = XmlSparseIndex.StartIndexing(file, cancellationToken: TestContext.Current.CancellationToken);
             await index.IndexingTask;
             var structure = index.Structure;
             var checkpoints = Enumerable.Range(0, structure.CheckpointCount)

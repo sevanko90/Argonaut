@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 
@@ -84,61 +85,53 @@ public sealed class TableSurfaceTests
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static Task Run(Func<TableSurface, Window, Rows, Task> test, int rowCount = 1_000_000, int columns = 4)
+    private static async Task Run(Func<TableSurface, Window, Rows, Task> test, int rowCount = 1_000_000, int columns = 4)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(TableSurfaceTests).Assembly);
-        return session.Dispatch(async () =>
+        var rows = new Rows(rowCount, columns);
+        var surface = new TableSurface { Rows = rows, FitSource = rows, Structure = Structure(columns), WidestGutterLabel = "0000000" };
+        var window = new Window { Width = 800, Height = 400, Content = surface };
+        try
         {
-            var rows = new Rows(rowCount, columns);
-            var surface = new TableSurface { Rows = rows, FitSource = rows, Structure = Structure(columns), WidestGutterLabel = "0000000" };
-            var window = new Window { Width = 800, Height = 400, Content = surface };
-            try
-            {
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                await test(surface, window, rows);
-                return true;
-            }
-            finally
-            {
-                window.Close();
-            }
-        }, CancellationToken.None);
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            await test(surface, window, rows);
+            return;
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     /// <summary>A grid wider than its window, with the pan bar a view hosts it with.</summary>
-    private static Task RunWithPan(Func<TableSurface, Window, ScrollBar, Task> test)
+    private static async Task RunWithPan(Func<TableSurface, Window, ScrollBar, Task> test)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(TableSurfaceTests).Assembly);
-        return session.Dispatch(async () =>
+        var rows = new Rows(1_000, 40);
+        var surface = new TableSurface { Rows = rows, FitSource = rows, Structure = Structure(40), WidestGutterLabel = "0000" };
+        var vertical = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Vertical };
+        var pan = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Horizontal };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(vertical, 1);
+        Grid.SetRow(pan, 1);
+        grid.Children.Add(surface);
+        grid.Children.Add(vertical);
+        grid.Children.Add(pan);
+        var window = new Window { Width = 800, Height = 400, Content = grid };
+        using var bars = new RowScrollBars(surface, vertical, pan);
+        try
         {
-            var rows = new Rows(1_000, 40);
-            var surface = new TableSurface { Rows = rows, FitSource = rows, Structure = Structure(40), WidestGutterLabel = "0000" };
-            var vertical = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Vertical };
-            var pan = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Horizontal };
-            var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(vertical, 1);
-            Grid.SetRow(pan, 1);
-            grid.Children.Add(surface);
-            grid.Children.Add(vertical);
-            grid.Children.Add(pan);
-            var window = new Window { Width = 800, Height = 400, Content = grid };
-            using var bars = new RowScrollBars(surface, vertical, pan);
-            try
-            {
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                bars.Refresh();
-                await test(surface, window, pan);
-                return true;
-            }
-            finally
-            {
-                window.Close();
-            }
-        }, CancellationToken.None);
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            bars.Refresh();
+            await test(surface, window, pan);
+            return;
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     /// <summary>Paints the window so the surface draws, which is when it reads and lays out.</summary>
@@ -149,7 +142,7 @@ public sealed class TableSurfaceTests
         await PumpAsync();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task Reads_and_lays_out_only_the_rows_on_screen_however_far_it_scrolls() => Run(async (surface, window, rows) =>
     {
         await PaintAsync(window);
@@ -170,7 +163,7 @@ public sealed class TableSurfaceTests
         Assert.True(surface.ShowsEnd);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Follows_rows_added_while_indexing() => Run(async (surface, window, rows) =>
     {
         surface.ScrollToEnd();
@@ -183,7 +176,7 @@ public sealed class TableSurfaceTests
         Assert.True(surface.ScrollFraction > 0);
     }, rowCount: 100);
 
-    [Fact]
+    [AvaloniaFact]
     public Task A_click_selects_a_row_and_the_keys_move_it() => Run(async (surface, window, rows) =>
     {
         double y = TableSurface.HeaderHeight + 2.5 * TableSurface.RowHeight;
@@ -204,7 +197,7 @@ public sealed class TableSurfaceTests
         Assert.Equal(0, surface.ScrollFraction);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task A_header_edge_drags_to_resize_and_double_clicks_to_fit() => Run(async (surface, window, rows) =>
     {
         var columns = surface.Columns!;
@@ -237,7 +230,7 @@ public sealed class TableSurfaceTests
     /// <summary>A grid panned right stays where it is while a column is dragged or fitted, and
     /// while new columns replace the old - the pan range is never emptied on the way, which once
     /// dropped the view back to the left edge on the first move of every resize.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task Resizing_and_replacing_columns_keep_the_pan() => RunWithPan(async (surface, window, pan) =>
     {
         pan.Value = 300;
@@ -270,7 +263,7 @@ public sealed class TableSurfaceTests
         Assert.DoesNotContain(0, widths);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task The_same_columns_relabelled_keep_the_widths_the_user_set() => Run(async (surface, window, rows) =>
     {
         var columns = surface.Columns!;
@@ -290,7 +283,7 @@ public sealed class TableSurfaceTests
         Assert.False(surface.Columns!.IsUserSized(2));
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task The_gutter_is_as_wide_as_its_widest_label_and_hides_without_one() => Run(async (surface, window, rows) =>
     {
         double seven = surface.GutterWidth;

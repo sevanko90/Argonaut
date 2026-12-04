@@ -2,18 +2,24 @@ using BenchmarkDotNet.Running;
 
 namespace Argonaut.Tests.Benchmarks;
 
-// Entry point for `dotnet run -c Release --project Argonaut.Tests -- --filter *`, and for
-// `-- --index-memory`, the indexing speed and memory baseline (IndexMemoryBaseline).
-// Not used by `dotnet test` - VSTest discovers [Fact]s via the test adapter and never
-// calls Main.
+// The test project's entry point. xUnit v3 test projects are executables, so Main is shared:
+//   `-- --benchmark --filter *`   the BenchmarkDotNet suites;
+//   `-- --index-memory ...`       the indexing speed and memory baseline (IndexMemoryBaseline);
+//   anything else                 xUnit's in-process console runner, which is also what
+//                                 `dotnet test` reaches through the VSTest adapter.
 public static class BenchmarkProgram
 {
-    public static int Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
         if (args.Length > 0 && args[0] == "--index-memory")
             return IndexMemoryBaseline.Run(args[1..]);
 
-        BenchmarkSwitcher.FromAssembly(typeof(BenchmarkProgram).Assembly).Run(args);
-        return 0;
+        if (args.Length > 0 && args[0] == "--benchmark")
+        {
+            BenchmarkSwitcher.FromAssembly(typeof(BenchmarkProgram).Assembly).Run(args[1..]);
+            return 0;
+        }
+
+        return await Xunit.Runner.InProc.SystemConsole.ConsoleRunner.Run(args);
     }
 }

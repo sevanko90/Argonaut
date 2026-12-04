@@ -6,6 +6,7 @@ using Argonaut.Ui.TableGrid;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -29,36 +30,32 @@ public sealed class JsonArrayTableViewportTests
         return JsonSerializer.Serialize(Enumerable.Repeat(properties, 30));
     }
 
-    private static Task Run(string json, Func<JsonArrayTableViewModel, TableSurface, Window, Task> test)
+    private static async Task Run(string json, Func<JsonArrayTableViewModel, TableSurface, Window, Task> test)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonArrayTableViewportTests).Assembly);
-        return session.Dispatch(async () =>
+        string path = Path.GetTempFileName();
+        File.WriteAllText(path, json);
+        using var document = new JsonArrayTableViewModel(new JsonViewSettings());
+        Window? window = null;
+        try
         {
-            string path = Path.GetTempFileName();
-            File.WriteAllText(path, json);
-            using var document = new JsonArrayTableViewModel(new JsonViewSettings());
-            Window? window = null;
-            try
-            {
-                await document.LoadAsync(path, 0, new FileInfo(path).Length, "$");
-                var view = new JsonArrayTableView { DataContext = document };
-                window = new Window { Width = 1_400, Height = 500, Content = view };
-                window.Show();
-                await SettleAsync(window);
-                var surface = view.GetVisualDescendants().OfType<TableSurface>().Single();
-                await test(document, surface, window);
-                return true;
-            }
-            finally
-            {
-                window?.Close();
-                document.Dispose();
-                File.Delete(path);
-            }
-        }, CancellationToken.None);
+            await document.LoadAsync(path, 0, new FileInfo(path).Length, "$");
+            var view = new JsonArrayTableView { DataContext = document };
+            window = new Window { Width = 1_400, Height = 500, Content = view };
+            window.Show();
+            await SettleAsync(window);
+            var surface = view.GetVisualDescendants().OfType<TableSurface>().Single();
+            await test(document, surface, window);
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            document.Dispose();
+            File.Delete(path);
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task Cells_and_header_links_far_to_the_right_open_what_they_name() => Run(WideArray(), async (document, surface, window) =>
     {
         surface.RevealColumn(95);
@@ -86,7 +83,7 @@ public sealed class JsonArrayTableViewportTests
         Assert.Contains("row 3", document.CellDetail.Title);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task An_expansion_at_the_same_count_starts_the_columns_widths_again() => Run(
         $$"""[{"{{LongName}}":{"x":1},"b":1}]""", async (document, surface, window) =>
         {
@@ -107,7 +104,7 @@ public sealed class JsonArrayTableViewportTests
             Assert.False(surface.Columns!.IsUserSized(1));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task A_cell_under_the_pointer_says_a_click_opens_it() => Run(WideArray(), async (document, surface, window) =>
     {
         window.MouseMove(CellCentre(surface, row: 0, column: 1));

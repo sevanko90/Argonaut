@@ -4,6 +4,7 @@ using Argonaut.Features.Raw;
 using Argonaut.Tests.Support;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
@@ -55,38 +56,34 @@ public sealed class RawHighlightTests : IDisposable
         return new TextLayout(text, new Typeface(surface.FontFamily), surface.FontSize, Brushes.Black);
     }
 
-    private Task WithView(string content, int wrapWidth, Func<RawViewModel, RawTextSurface, Task> body)
+    private async Task WithView(string content, int wrapWidth, Func<RawViewModel, RawTextSurface, Task> body)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawHighlightTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new RawViewModel(new RawViewSettings());
+        Window? window = null;
+        try
         {
-            var vm = new RawViewModel(new RawViewSettings());
-            Window? window = null;
-            try
-            {
-                await vm.LoadAsync(WriteFile(content));
-                await vm.IndexingTask;
-                vm.SetWrapWidth(wrapWidth);
-                await vm.IndexingTask;
+            await vm.LoadAsync(WriteFile(content));
+            await vm.IndexingTask;
+            vm.SetWrapWidth(wrapWidth);
+            await vm.IndexingTask;
 
-                var view = new RawView { DataContext = vm };
-                window = new Window { Width = 900, Height = 600, Content = view };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
+            var view = new RawView { DataContext = vm };
+            window = new Window { Width = 900, Height = 600, Content = view };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
 
-                await body(vm, window.GetVisualDescendants().OfType<RawTextSurface>().First());
-                return true;
-            }
-            finally
-            {
-                window?.Close();
-                vm.Dispose();
-            }
-        }, CancellationToken.None);
+            await body(vm, window.GetVisualDescendants().OfType<RawTextSurface>().First());
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            vm.Dispose();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task AMatchWithinOneRowIsHighlighted()
         => WithView(new string('a', 40) + "needle" + new string('b', 20) + "\n", 80, async (vm, surface) =>
         {
@@ -100,7 +97,7 @@ public sealed class RawHighlightTests : IDisposable
     /// The reported case: the term is split by a forced break, so half of it is on each row.
     /// Both halves must light up, each in its own row.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AMatchStraddlingASoftWrapIsHighlightedOnBothRows()
         => WithView(new string('a', 77) + "needle" + new string('b', 40) + "\n", 80, async (vm, surface) =>
         {
@@ -127,7 +124,7 @@ public sealed class RawHighlightTests : IDisposable
     /// The reach must not cross a real line ending. A term formed only by running the end of one
     /// line into the start of the next is not a match, and highlighting it would be inventing one.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task TextSpanningARealLineEndingIsNotHighlighted()
         => WithView("aaaaneed\nle bbbb\n", 80, async (vm, surface) =>
         {
@@ -140,7 +137,7 @@ public sealed class RawHighlightTests : IDisposable
             Assert.Empty(surface.HighlightRectsFor(1, LayoutFor(surface, vm, 1)));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealedMatchIsTheCurrentOneAmongTheRowsMatches()
         => WithView("one needle, two needle, three\n", 80, async (vm, surface) =>
         {
@@ -160,7 +157,7 @@ public sealed class RawHighlightTests : IDisposable
             Assert.Null(surface.CurrentMatchChars(0));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ACurrentMatchStraddlingASoftWrapIsCurrentOnBothRows()
         => WithView(new string('a', 77) + "needle" + new string('b', 40) + "\n", 80, async (vm, surface) =>
         {
@@ -175,7 +172,7 @@ public sealed class RawHighlightTests : IDisposable
             Assert.Equal(6, first!.Value.End - first.Value.Start + second!.Value.End);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task NoTermHighlightsNothing()
         => WithView(new string('a', 40) + "needle\n", 80, async (vm, surface) =>
         {

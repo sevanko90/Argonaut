@@ -5,6 +5,7 @@ using Argonaut.Tests.Support;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -58,39 +59,35 @@ public sealed class RawCaretInputTests : IDisposable
     /// Runs <paramref name="body"/> against a loaded, laid-out raw view. Everything the tests
     /// need is here so each one is about the input it sends, not the scaffolding.
     /// </summary>
-    private Task WithView(string content, Func<Window, RawViewModel, RawTextSurface, Task> body)
+    private async Task WithView(string content, Func<Window, RawViewModel, RawTextSurface, Task> body)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawCaretInputTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new RawViewModel(new RawViewSettings());
+        Window? window = null;
+        try
         {
-            var vm = new RawViewModel(new RawViewSettings());
-            Window? window = null;
-            try
-            {
-                await vm.LoadAsync(WriteFile(content));
-                await vm.IndexingTask;
+            await vm.LoadAsync(WriteFile(content));
+            await vm.IndexingTask;
 
-                var view = new RawView { DataContext = vm };
-                window = new Window { Width = 800, Height = 400, Content = view };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
+            var view = new RawView { DataContext = vm };
+            window = new Window { Width = 800, Height = 400, Content = view };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
 
-                var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
-                await PumpAsync();
+            var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
+            await PumpAsync();
 
-                await body(window, vm, surface);
-                return true;
-            }
-            finally
-            {
-                window?.Close();
-                vm.Dispose();
-            }
-        }, CancellationToken.None);
+            await body(window, vm, surface);
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            vm.Dispose();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task ArrowKeys_MoveTheCaret()
         => WithView("abcdef\nghijkl\n", async (window, vm, _) =>
         {
@@ -109,7 +106,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(1, vm.Caret.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ShiftArrow_ExtendsTheSelection()
         => WithView("abcdef\n", async (window, vm, _) =>
         {
@@ -127,7 +124,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(2, vm.Caret.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task HomeAndEnd_BoundTheRow()
         => WithView("abcdef\nghijkl\n", async (window, vm, _) =>
         {
@@ -142,7 +139,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(0, vm.Caret.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task DownArrow_MovesToTheNextRowKeepingTheColumn()
         => WithView("abcdef\nghijkl\n", async (window, vm, _) =>
         {
@@ -163,7 +160,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(3, vm.Caret.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task SelectAll_CoversTheDocument()
         => WithView("abcdef\nghijkl\n", async (window, vm, _) =>
         {
@@ -174,7 +171,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(vm.Bytes!.AvailableLength, vm.Caret.Selection.End);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ClickingPlacesTheCaretAndDraggingSelects()
         => WithView("abcdef\nghijkl\n", async (window, vm, surface) =>
         {
@@ -203,7 +200,7 @@ public sealed class RawCaretInputTests : IDisposable
             await PumpAsync();
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheCaretSurvivesAWrapWidthChange()
         => WithView(new string('x', 400) + "\n", async (window, vm, _) =>
         {
@@ -222,7 +219,7 @@ public sealed class RawCaretInputTests : IDisposable
             Assert.Equal(before, vm.Caret!.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheCaretNeverLandsInsideAMultiByteCharacter()
         => WithView("aébc\n", async (window, vm, _) =>
         {
@@ -244,7 +241,7 @@ public sealed class RawCaretInputTests : IDisposable
     /// </summary>
     /// <summary>A jump in flashes where it landed: starting at the caret, on the caret's row,
     /// over the text after it - and only until the flash is over.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AnArrivalFlashesAtTheCaret()
         => WithView("abcdef\nghijkl mnopqr stuvwx\n", async (window, vm, surface) =>
         {
@@ -270,7 +267,7 @@ public sealed class RawCaretInputTests : IDisposable
     /// flash runs on into the next line pans back so the part at that line's start shows too -
     /// the caret alone, being on screen already, would not move the view.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AnArrivalPansToShowTheWholeFlash()
         => WithView(new string('b', 30) + "\n" + new string('c', 50) + "\n" + new string('a', 200) + "\n", async (window, vm, surface) =>
         {
@@ -300,7 +297,7 @@ public sealed class RawCaretInputTests : IDisposable
 
     /// <summary>Landing at the end of a wrapped row, the flash runs on at the start of the next -
     /// where the text it points at actually continues.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AnArrivalAtTheEndOfARowFlashesOnIntoTheNext()
         => WithView(new string('a', 200) + "\n", async (window, vm, surface) =>
         {
@@ -319,7 +316,7 @@ public sealed class RawCaretInputTests : IDisposable
 
     /// <summary>Landing near the right edge of a row wider than the window pans just enough to
     /// show what the flash points at, without losing the landing point off the left.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AnArrivalAtTheRightEdgePansToShowTheFlash()
         => WithView(new string('a', 150) + "\n", async (window, vm, surface) =>
         {
@@ -350,32 +347,27 @@ public sealed class RawCaretInputTests : IDisposable
     /// document again - the same read the frame makes is asserted here, without waiting on frame
     /// timing.
     /// </summary>
-    [Fact]
-    public Task ClosingDuringAnArrivalFlash_EndsIt_WithoutReadingTheDocument()
+    [AvaloniaFact]
+    public async Task ClosingDuringAnArrivalFlash_EndsIt_WithoutReadingTheDocument()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawCaretInputTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            var vm = new RawViewModel(new RawViewSettings());
-            await vm.LoadAsync(WriteFile(new string('a', 150) + "\n"));
-            await vm.IndexingTask;
-            var window = new Window { Width = 800, Height = 400, Content = new RawView { DataContext = vm } };
-            window.Show();
-            await PumpAsync();
-            window.UpdateLayout();
-            var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
+        var vm = new RawViewModel(new RawViewSettings());
+        await vm.LoadAsync(WriteFile(new string('a', 150) + "\n"));
+        await vm.IndexingTask;
+        var window = new Window { Width = 800, Height = 400, Content = new RawView { DataContext = vm } };
+        window.Show();
+        await PumpAsync();
+        window.UpdateLayout();
+        var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
 
-            await vm.RevealByteRangeAsync(ByteRange.At(60));
-            await PumpAsync();
-            Assert.NotNull(surface.ArrivalRect());
+        await vm.RevealByteRangeAsync(ByteRange.At(60));
+        await PumpAsync();
+        Assert.NotNull(surface.ArrivalRect());
 
-            window.Close();
-            vm.Dispose();
+        window.Close();
+        vm.Dispose();
 
-            Assert.Null(surface.ArrivalRect());
-            await PumpAsync(100);
-            return true;
-        }, CancellationToken.None);
+        Assert.Null(surface.ArrivalRect());
+        await PumpAsync(100);
     }
 
     private static bool Fits(RawTextSurface surface)
@@ -389,7 +381,7 @@ public sealed class RawCaretInputTests : IDisposable
     /// and if it runs first it parks the row at the bottom edge, after which the reveal finds it
     /// "already visible" and leaves it there.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task JumpingToAnOffsetCentresItsRow()
     {
         var content = new StringBuilder();
@@ -426,7 +418,7 @@ public sealed class RawCaretInputTests : IDisposable
     /// Every other test in this file used to call Focus() itself, which is exactly why none of
     /// them noticed.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task TheSurfaceTakesFocusWhenShown()
         => WithView("abcdef\nghijkl\n", async (window, vm, surface) =>
         {

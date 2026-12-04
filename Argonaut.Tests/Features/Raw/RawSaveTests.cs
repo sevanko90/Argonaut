@@ -72,7 +72,7 @@ public sealed class RawSaveTests : IDisposable
     public async Task A_read_only_document_can_be_neither_edited_nor_saved()
     {
         var whole = new MemoryByteOrigin("a\nb\nc\n"u8.ToArray(), "big.txt");
-        var selection = LineSelectionLocator.Locate(whole.Open(), SelectionFilter.Parse(new StringReader("1, 3"), SelectionUnit.Lines));
+        var selection = LineSelectionLocator.Locate(whole.Open(), SelectionFilter.Parse(new StringReader("1, 3"), SelectionUnit.Lines), cancellationToken: TestContext.Current.CancellationToken);
         var vm = new RawViewModel(new RawViewSettings());
         try
         {
@@ -148,7 +148,7 @@ public sealed class RawSaveTests : IDisposable
             Assert.False(vm.IsRewrapping);
 
             var saved = new MemoryByteSource(File.ReadAllBytes(path));
-            var fresh = Argonaut.Features.Raw.Rows.RawSegmentIndex.StartIndexing(saved, target);
+            var fresh = Argonaut.Features.Raw.Rows.RawSegmentIndex.StartIndexing(saved, target, cancellationToken: TestContext.Current.CancellationToken);
             await fresh.IndexingTask;
             Assert.Equal(new Argonaut.Features.Raw.Rows.RawTrailingLineRows(fresh, saved).RowCount, vm.RowCount);
         }
@@ -286,7 +286,7 @@ public sealed class RawSaveTests : IDisposable
         {
             var replacer = new GatedReplacer();
             var saving = vm.SaveAsync(origin, replacer, progress: null, CancellationToken.None);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5));
+            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(vm.IsSaving);
             Assert.False(vm.CanSave);
@@ -318,7 +318,7 @@ public sealed class RawSaveTests : IDisposable
         var replacer = new GatedReplacer { SlowWrites = true };
         replacer.Release.Set();
         var saving = vm.SaveAsync(origin, replacer, progress: null, CancellationToken.None);
-        replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5));
+        replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
 
         vm.Dispose();
         var result = await saving;
@@ -350,7 +350,7 @@ public sealed class RawSaveTests : IDisposable
             var replacer = new GatedReplacer { SlowWrites = true };
             replacer.Release.Set();
             var saving = vm.SaveAsync(origin, replacer, progress: null, stopping.Token);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5));
+            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
 
             stopping.Cancel();
             var result = await saving;
@@ -390,7 +390,7 @@ public sealed class RawSaveTests : IDisposable
             var replacer = new GatedReplacer { SlowWrites = true };
             replacer.Release.Set();
             var saving = vm.SaveAsync(new FileByteOrigin(copyPath), replacer, progress: null, stopping.Token);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5));
+            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
 
             stopping.Cancel();
             var result = await saving;

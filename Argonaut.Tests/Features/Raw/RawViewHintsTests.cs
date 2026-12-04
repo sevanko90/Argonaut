@@ -7,6 +7,7 @@ using Argonaut.Tests.Support;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -44,37 +45,33 @@ public sealed class RawViewHintsTests : IDisposable
     private Task WithView(string json, Func<Window, RawViewModel, RawTextSurface, Task> body)
         => WithView("doc.json", json, body);
 
-    private Task WithView(string name, string json, Func<Window, RawViewModel, RawTextSurface, Task> body)
+    private async Task WithView(string name, string json, Func<Window, RawViewModel, RawTextSurface, Task> body)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawViewHintsTests).Assembly);
-        return session.Dispatch(async () =>
+        string path = Path.Combine(tempDir, name);
+        File.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
+        var vm = new RawViewModel(new RawViewSettings());
+        Window? window = null;
+        try
         {
-            string path = Path.Combine(tempDir, name);
-            File.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
-            var vm = new RawViewModel(new RawViewSettings());
-            Window? window = null;
-            try
-            {
-                await vm.LoadAsync(path);
-                await vm.IndexingTask;
+            await vm.LoadAsync(path);
+            await vm.IndexingTask;
 
-                window = new Window { Width = 1800, Height = 600, Content = new RawView { DataContext = vm } };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
+            window = new Window { Width = 1800, Height = 600, Content = new RawView { DataContext = vm } };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
 
-                await body(window, vm, window.GetVisualDescendants().OfType<RawTextSurface>().First());
-                return true;
-            }
-            finally
-            {
-                window?.Close();
-                vm.Dispose();
-            }
-        }, CancellationToken.None);
+            await body(window, vm, window.GetVisualDescendants().OfType<RawTextSurface>().First());
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            vm.Dispose();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task APrettyPrintedFile_HasAChipPerHintedMember() => WithView("{\n  \"colour\": \"#336699\",\n  \"name\": \"plain\"\n}\n", async (_, _, surface) =>
     {
         var mark = Assert.Single(surface.HintMarksFor(1));
@@ -85,7 +82,7 @@ public sealed class RawViewHintsTests : IDisposable
         await Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WithoutALexer_ValuesAreReadAsWords_MarkedInPlace() => WithView("{\n  \"colour\": \"#336699\"\n}\n", async (_, _, surface) =>
     {
         surface.Lexer = null;
@@ -95,7 +92,7 @@ public sealed class RawViewHintsTests : IDisposable
         await Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AMinifiedLine_MarksItsValuesInPlace() => WithView("{\"a\":\"#336699\",\"b\":\"https://example.com/x\"}\n", async (_, _, surface) =>
     {
         var marks = surface.HintMarksFor(0);
@@ -105,7 +102,7 @@ public sealed class RawViewHintsTests : IDisposable
         await Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ClickingAJwtChip_OpensTheCardWithItsClaims() => WithView($"{{\n  \"token\": \"{Jwt()}\"\n}}\n", async (window, _, surface) =>
     {
         RawHintHit? clicked = null;
@@ -130,7 +127,7 @@ public sealed class RawViewHintsTests : IDisposable
 
     /// <summary>A plain click on a marked value places the caret like any text; it takes the
     /// command modifier to follow the hint.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task APlainClickOnAMarkedValue_PlacesTheCaret() => WithView("{\"a\":\"#336699\",\"b\":\"https://example.com/x\"}\n", async (window, vm, surface) =>
     {
         RawHintHit? clicked = null;
@@ -150,7 +147,7 @@ public sealed class RawViewHintsTests : IDisposable
         Assert.Equal(ValueHintKind.Url, clicked?.Value.Hint?.Kind);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AnEdit_MovesTheHintsWithTheText() => WithView("{\n  \"colour\": \"#336699\"\n}\n", async (_, vm, surface) =>
     {
         Assert.Single(surface.HintMarksFor(1));
@@ -169,7 +166,7 @@ public sealed class RawViewHintsTests : IDisposable
     /// which is where that choice was then made - and redrawing from inside the render pass is
     /// refused ("Visual was invalidated during the render pass"), unhandled, killing the app.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public Task AnEpochFirstMetWhileRendering_ChoosesTheSchemeWithoutRedrawingMidRender()
     {
         var json = new StringBuilder("{\n");
@@ -191,7 +188,7 @@ public sealed class RawViewHintsTests : IDisposable
         });
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task AFileNoLexerReads_HintsItsUnambiguousWords() => WithView("notes.txt", "deploy log\nsee https://example.com/runs/42 at 2026-10-08T09:12:03Z, id 1709305509\n", async (_, _, surface) =>
     {
         Assert.Null(surface.Lexer);
@@ -201,7 +198,7 @@ public sealed class RawViewHintsTests : IDisposable
         await Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AWordWrappedOverRows_IsMarkedOnEachRow() => WithView("notes.txt", "head line\nsee https://example.com/" + new string('a', 400) + " done\n", async (_, _, surface) =>
     {
         Assert.Equal(ValueHintKind.Url, Assert.Single(surface.HintMarksFor(1)).Hint.Kind);
@@ -210,7 +207,7 @@ public sealed class RawViewHintsTests : IDisposable
         await Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task HoveringAMarkedWord_ShowsItsChip_WhichFollowsTheHintWhenClicked() => WithView("notes.txt", "head line\nprimary #1E90FF here\n", async (window, _, surface) =>
     {
         var mark = Assert.Single(surface.HintMarksFor(1));
@@ -235,7 +232,7 @@ public sealed class RawViewHintsTests : IDisposable
 
     /// <summary>The reported problem: the chip went 300ms after the pointer left the word, even
     /// with the pointer on the chip, so it could only be clicked by being very quick.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task TheHoverChip_StaysWhileThePointerIsOnIt() => WithView("notes.txt", "head line\nprimary #1E90FF here\n", async (window, _, surface) =>
     {
         var mark = Assert.Single(surface.HintMarksFor(1));

@@ -5,6 +5,7 @@ using Argonaut.Tests.Support;
 using Argonaut.Ui.Tree;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -33,37 +34,31 @@ public sealed class JsonDiffViewTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
-    private Task WithView(string leftJson, string rightJson, Func<Window, JsonDiffViewModel, TreeSurface, Task> body)
+    private async Task WithView(string leftJson, string rightJson, Func<Window, JsonDiffViewModel, TreeSurface, Task> body)
     {
         File.WriteAllBytes(leftPath, Encoding.UTF8.GetBytes(leftJson));
         File.WriteAllBytes(rightPath, Encoding.UTF8.GetBytes(rightJson));
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonDiffViewTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new JsonDiffViewModel(new JsonViewSettings());
+        var window = new Window { Width = 900, Height = 500 };
+        try
         {
-            var vm = new JsonDiffViewModel(new JsonViewSettings());
-            var window = new Window { Width = 900, Height = 500 };
-            try
-            {
-                await vm.LoadAsync(leftPath, rightPath);
-                window.Content = new JsonDiffView { DataContext = vm };
-                window.Show();
-                try { await vm.IndexingTask; } catch { }
-                await vm.FinalRefreshTask;
-                await PumpAsync();
-                window.UpdateLayout();
-                await PumpAsync();
+            await vm.LoadAsync(leftPath, rightPath);
+            window.Content = new JsonDiffView { DataContext = vm };
+            window.Show();
+            try { await vm.IndexingTask; } catch { }
+            await vm.FinalRefreshTask;
+            await PumpAsync();
+            window.UpdateLayout();
+            await PumpAsync();
 
-                var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
-                await body(window, vm, surface);
-            }
-            finally
-            {
-                window.Close();
-                vm.Dispose();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
+            await body(window, vm, surface);
+        }
+        finally
+        {
+            window.Close();
+            vm.Dispose();
+        }
     }
 
     private static string Items(int count, int changed)
@@ -74,7 +69,7 @@ public sealed class JsonDiffViewTests : IDisposable
         return json.Append("]}").ToString();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheSurfaceDrawsTheMergedTree() => WithView(Items(2000, -1), Items(2000, 1500), (_, vm, surface) =>
     {
         Assert.Same(vm.DiffTree, surface.Document);
@@ -83,7 +78,7 @@ public sealed class JsonDiffViewTests : IDisposable
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task NextChangeScrollsToItsRowAndSelectsIt() => WithView(Items(2000, -1), Items(2000, 1500), async (_, vm, surface) =>
     {
         vm.GoToNextDiff();
@@ -96,7 +91,7 @@ public sealed class JsonDiffViewTests : IDisposable
         Assert.Equal("\"changed\"", vm.TargetPrefix + vm.TargetChanged + vm.TargetSuffix);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ChangesOnlyReseatsTheSurface() => WithView(Items(50, -1), Items(50, 20), async (_, vm, surface) =>
     {
         int before = surface.RealizedRows.Count;

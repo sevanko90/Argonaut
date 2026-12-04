@@ -73,7 +73,7 @@ public class IndexedSourceSessionTests
             {
                 await tokenCancelled.Task;
                 dependentRan = true;
-            }));
+            }, cancellationToken: TestContext.Current.CancellationToken));
 
             session.Dispose();
 
@@ -179,7 +179,7 @@ public class IndexedSourceSessionTests
             session.Dispose();
 
             // Must neither throw nor block a later (idempotent) Dispose.
-            session.RegisterDependentTask(Task.Delay(Timeout.Infinite));
+            session.RegisterDependentTask(Task.Delay(Timeout.Infinite, cancellationToken: TestContext.Current.CancellationToken));
             session.Dispose();
         }
         finally
@@ -253,7 +253,7 @@ public class IndexedSourceSessionTests
             var session = IndexedSourceSession<FileOffsetIndex>.Start(
                 new MMapFile(path), FileOffsetIndex.StartIndexing);
 
-            var faulting = Task.Run(() => throw new InvalidOperationException("simulated scan fault"));
+            var faulting = Task.Run(() => throw new InvalidOperationException("simulated scan fault"), cancellationToken: TestContext.Current.CancellationToken);
             try { await faulting; } catch { /* observed here only to know it has completed before registering */ }
 
             // The event is process-wide, and the collection below finalizes every unobserved task
@@ -325,7 +325,7 @@ public class IndexedSourceSessionTests
                         break;
                     }
                 }
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
             session.RegisterDependentTask(task);
 
             session.Dispose(); // must not return before `task` has exited its loop

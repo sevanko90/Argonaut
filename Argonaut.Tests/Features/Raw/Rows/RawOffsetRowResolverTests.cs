@@ -92,7 +92,7 @@ public class RawOffsetRowResolverTests
         var mmap = new MMapFile(path);
         try
         {
-            var index = RawSegmentIndex.StartIndexing(mmap, 512);
+            var index = RawSegmentIndex.StartIndexing(mmap, 512, cancellationToken: TestContext.Current.CancellationToken);
             long offset = content.IndexOf("final", StringComparison.Ordinal);
 
             int? row = await RawOffsetRowResolver.ResolveWhenCoveredAsync(index, offset, CancellationToken.None);

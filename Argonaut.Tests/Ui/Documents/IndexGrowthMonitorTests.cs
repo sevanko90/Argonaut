@@ -33,7 +33,7 @@ public class IndexGrowthMonitorTests
             {
                 ready.Wait();
                 completion.SetResult();
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             ready.Set();
             monitor.Dispose(); // races the completion continuation

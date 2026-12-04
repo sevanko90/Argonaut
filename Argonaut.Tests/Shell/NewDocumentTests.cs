@@ -76,7 +76,7 @@ public class NewDocumentTests
         var raw = Assert.IsType<RawViewModel>(shell.CurrentDocument);
         Assert.False(raw.Origin!.StartsEditable);
         await raw.IndexingTask;
-        await Task.Delay(50);
+        await Task.Delay(50, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(raw.IsEditing);
     }
 }

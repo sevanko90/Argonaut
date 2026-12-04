@@ -354,7 +354,7 @@ public class DocumentDisposalLifecycleTests
             var vm = new NdJsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
             await vm.LoadAsync(path);
             vm.LoadSelectedLine(0);
-            await Task.Delay(20); // let the nested JsonViewModel.LoadAsync start
+            await Task.Delay(20, cancellationToken: TestContext.Current.CancellationToken); // let the nested JsonViewModel.LoadAsync start
 
             await DisposeWithTimeoutAsync(vm.Dispose);
         }

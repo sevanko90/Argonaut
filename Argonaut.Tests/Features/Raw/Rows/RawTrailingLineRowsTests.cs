@@ -51,7 +51,7 @@ public class RawTrailingLineRowsTests
     public async Task TheLineFollowsEditsToTheLastByte()
     {
         var source = new MemoryByteSource(Encoding.UTF8.GetBytes("ab"));
-        var index = RawSegmentIndex.StartIndexing(source, 80);
+        var index = RawSegmentIndex.StartIndexing(source, 80, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
         var editor = new RawEditController(index, source);
         var rows = new RawTrailingLineRows(editor.RowIndex, editor.Document);
@@ -68,7 +68,7 @@ public class RawTrailingLineRowsTests
     public async Task ACaretAfterAFinalNewline_IsOnTheEmptyLine()
     {
         var source = new MemoryByteSource(Encoding.UTF8.GetBytes("ab\n"));
-        var index = RawSegmentIndex.StartIndexing(source, 80);
+        var index = RawSegmentIndex.StartIndexing(source, 80, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
         var caret = new RawCaretController(index, source);
 

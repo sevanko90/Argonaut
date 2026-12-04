@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Xml;
 
@@ -22,12 +23,6 @@ public sealed class XmlViewTests : IDisposable
     private readonly string path = Path.Combine(Path.GetTempPath(), $"view-{Guid.NewGuid():N}.xml");
 
     public void Dispose() => File.Delete(path);
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     private async Task WithView(string xml, Func<Window, XmlViewModel, TreeSurface, Task> body)
     {

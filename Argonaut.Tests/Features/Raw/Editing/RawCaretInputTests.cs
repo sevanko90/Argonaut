@@ -9,6 +9,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw.Editing;
 
@@ -44,12 +45,6 @@ public sealed class RawCaretInputTests : IDisposable
         string path = Path.Combine(tempDir, "doc.txt");
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
         return path;
-    }
-
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)

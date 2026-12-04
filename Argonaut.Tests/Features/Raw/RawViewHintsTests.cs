@@ -11,6 +11,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -34,12 +35,6 @@ public sealed class RawViewHintsTests : IDisposable
     {
         static string Part(string json) => Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         return $"{Part("""{"alg":"HS256"}""")}.{Part("""{"sub":"u1"}""")}.c2ln";
-    }
-
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private Task WithView(string json, Func<Window, RawViewModel, RawTextSurface, Task> body)

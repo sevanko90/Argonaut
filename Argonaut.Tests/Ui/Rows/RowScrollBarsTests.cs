@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Rows;
 
@@ -72,12 +73,6 @@ public sealed class RowScrollBarsTests
     }
 
     private sealed record Harness(FakeSurface Surface, ScrollBar Vertical, ScrollBar Pan, RowScrollBars Bars);
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     private static async Task With(Func<Harness, Task> body)
     {

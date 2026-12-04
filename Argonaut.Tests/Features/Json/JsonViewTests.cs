@@ -12,6 +12,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -26,12 +27,6 @@ public sealed class JsonViewTests : IDisposable
     private readonly string path = Path.Combine(Path.GetTempPath(), $"view-{Guid.NewGuid():N}.json");
 
     public void Dispose() => File.Delete(path);
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     private async Task WithView(string json, Func<Window, JsonViewModel, TreeSurface, Task> body)
     {

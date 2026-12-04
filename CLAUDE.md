@@ -278,6 +278,19 @@ worked, which hid it.
   is the pattern - load `{ "separator": ", " }` and assert it equals `new Recipe { Separator = ", " }`.
 - The settings blocks (`ISettingsBlock`) are all settable classes already; keep new ones that way.
 
+## Headless UI tests: `[AvaloniaFact]`, never `HeadlessUnitTestSession`
+
+A test that needs the UI thread is marked `[AvaloniaFact]` or `[AvaloniaTheory]`
+(`Avalonia.Headless.XUnit`): it runs on Avalonia's headless UI thread, and xUnit awaits the whole
+async test. `HeadlessUnitTestSession.Dispatch` is banned (`Argonaut.Tests/BannedSymbols.txt`, a
+build error): an async body handed to it without a result binds to `Dispatch<TResult>(Func<TResult>)`
+and completes at its first `await`, so every assertion after that could not fail the test.
+
+- **Let the UI catch up with `HeadlessUi.PumpAsync`** (`using static Argonaut.Tests.Support.HeadlessUi;`),
+  never a file-local copy.
+- **A new test for a race or a teardown ordering must be seen to fail without its fix** before it is
+  trusted. A test that passes vacuously looks exactly like one that passes.
+
 ## Naming: say what it means, not what it is
 
 Names carry intent. A member named for its *type* or its *mechanism* forces every reader to go

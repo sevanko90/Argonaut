@@ -11,6 +11,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -32,12 +33,6 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
     private readonly string path = Path.Combine(Path.GetTempPath(), $"range-{Guid.NewGuid():N}.json");
 
     public void Dispose() => File.Delete(path);
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     /// <summary>Runs <paramref name="body"/> over <paramref name="content"/> loaded whole, or - with
     /// <paramref name="range"/> - over that byte range of it, the way NDJSON loads one line.</summary>

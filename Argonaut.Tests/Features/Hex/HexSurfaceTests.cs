@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Hex;
 
@@ -52,12 +53,6 @@ public sealed class HexSurfaceTests
     }
 
     private const int WindowHeight = 440;
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     private static async Task With(FakeDocument document, Func<HexSurface, Window, Task> body)
     {

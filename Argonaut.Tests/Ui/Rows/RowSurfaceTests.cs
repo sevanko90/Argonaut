@@ -4,6 +4,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Rows;
 
@@ -53,12 +54,6 @@ public sealed class RowSurfaceTests
             WhileRendering = null;
             work?.Invoke(this);
         }
-    }
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private static async Task With(Func<LazySurface, Border, Window, Task> body)

@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -44,12 +45,6 @@ public sealed class RawViewPanRangeTests : IDisposable
         return path;
     }
 
-    private static async Task PumpAsync(int milliseconds = 50)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private static RawTextSurface SurfaceOf(Window window)
         => window.GetVisualDescendants().OfType<RawTextSurface>().First();
 
@@ -76,9 +71,9 @@ public sealed class RawViewPanRangeTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 1200, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -91,7 +86,7 @@ public sealed class RawViewPanRangeTests : IDisposable
 
             // The bar reacts a dispatcher turn after the measurement - see the surface's
             // NotifyWidestRowWidthChanged.
-            await PumpAsync();
+            await PumpAsync(50);
             Assert.False(PanBarOf(window).IsVisible);
             return;
         }
@@ -120,14 +115,14 @@ public sealed class RawViewPanRangeTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 500, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
             var panBar = PanBarOf(window);
-            await PumpAsync();
+            await PumpAsync(50);
             double textViewport = surface.Bounds.Width - (2 * RawTextSurface.ContentPaddingX)
                 - RawTextSurface.LineNumberColumnWidth - RawTextSurface.WrapGutterWidth;
 
@@ -167,9 +162,9 @@ public sealed class RawViewPanRangeTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 500, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -179,9 +174,9 @@ public sealed class RawViewPanRangeTests : IDisposable
             // Two cycles: the reveal is applied during arrange, so the rows it scrolled to
             // are realized - and measured - by the pass after it.
             vm.SelectRow(vm.RowCount - 1);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             double wideWidth = surface.WidestRowWidth;
@@ -190,16 +185,16 @@ public sealed class RawViewPanRangeTests : IDisposable
 
             // Back to the narrow rows: the range holds rather than collapsing mid-scroll.
             vm.SelectRow(0);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
             Assert.Equal(wideWidth, surface.WidestRowWidth, precision: 3);
 
             // A new wrap width invalidates every row, so the measurement starts again.
             vm.SetWrapWidth(80);
             await vm.IndexingTask;
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
             Assert.True(surface.WidestRowWidth < wideWidth,
                 $"a re-wrap should have reset the high-water mark, still {surface.WidestRowWidth}");

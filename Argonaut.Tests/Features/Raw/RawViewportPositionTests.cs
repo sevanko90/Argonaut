@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -16,11 +17,6 @@ namespace Argonaut.Tests.Features.Raw;
 /// </summary>
 public sealed class RawViewportPositionTests
 {
-    private static async Task PumpAsync(int milliseconds = 50)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     [AvaloniaFact]
     public async Task ScrollingAwayFromTheCaret_MovesThePositionToTheViewport()
@@ -40,13 +36,13 @@ public sealed class RawViewportPositionTests
 
             window = new Window { Width = 900, Height = 600, Content = new RawView { DataContext = vm } };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             Assert.Equal(ByteRange.At(0), vm.SelectedByteRange); // caret at the top, on screen
 
             vm.SelectRow(4000); // a scroll only - the caret stays on row 0
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             Assert.Equal(0, vm.Caret!.Caret.Offset);

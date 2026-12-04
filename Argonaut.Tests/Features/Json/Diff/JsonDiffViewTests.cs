@@ -8,6 +8,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json.Diff;
 
@@ -26,12 +27,6 @@ public sealed class JsonDiffViewTests : IDisposable
     {
         File.Delete(leftPath);
         File.Delete(rightPath);
-    }
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private async Task WithView(string leftJson, string rightJson, Func<Window, JsonDiffViewModel, TreeSurface, Task> body)

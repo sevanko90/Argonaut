@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Tree;
 
@@ -25,12 +26,6 @@ public sealed class TreeSurfaceTests
 {
     private const double WindowHeight = 440;
     private const int FullRows = (int)(WindowHeight / RowSurface.RowHeight);
-
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(20);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     /// <summary>The modifier that makes a link in a row's text open: Cmd on macOS, Ctrl elsewhere.</summary>
     private static RawInputModifiers Command => OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
@@ -61,7 +56,7 @@ public sealed class TreeSurfaceTests
         try
         {
             window.Show();
-            await PumpAsync();
+            await PumpAsync(20);
             window.UpdateLayout();
             await body(new Harness(window, surface, bytes, rows, document));
         }
@@ -86,18 +81,18 @@ public sealed class TreeSurfaceTests
     public Task SmallScrollsMoveByRows() => WithSurface(defaultDepth: 9, async h =>
     {
         h.Surface.ScrollByPixels(3 * RowSurface.RowHeight);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(h.Rows[3].Key, h.Surface.RealizedRows[0].Key);
 
         h.Surface.ScrollByPixels(RowSurface.RowHeight / 2);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(h.Rows[3].Key, h.Surface.RealizedRows[0].Key);
         Assert.Equal(RowSurface.RowHeight / 2, h.Surface.AnchorPixel, 3);
 
         h.Surface.ScrollByPixels(-4 * RowSurface.RowHeight);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(h.Rows[0].Key, h.Surface.RealizedRows[0].Key);
         Assert.Equal(0, h.Surface.AnchorPixel);
@@ -108,7 +103,7 @@ public sealed class TreeSurfaceTests
     {
         var centre = h.Surface.TranslatePoint(new Point(200, 100), h.Window)!.Value;
         h.Window.MouseWheel(centre, new Vector(0, -2));
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(h.Rows[2].Key, h.Surface.RealizedRows[0].Key);
     });
@@ -117,7 +112,7 @@ public sealed class TreeSurfaceTests
     public Task AJumpLandsNearTheSameFractionOfTheFile() => WithSurface(defaultDepth: 9, async h =>
     {
         h.Surface.ScrollToFraction(0.5);
-        await PumpAsync();
+        await PumpAsync(20);
 
         long landed = h.Surface.RealizedRows[0].Start;
         Assert.InRange(landed, h.Bytes.Length * 4 / 10, h.Bytes.Length * 6 / 10);
@@ -139,13 +134,13 @@ public sealed class TreeSurfaceTests
         foreach (double fraction in new[] { 0.2, 0.5, 0.8 })
         {
             h.Surface.ScrollToFraction(fraction * (1 - atTop));
-            await PumpAsync();
+            await PumpAsync(20);
             Assert.Equal(atTop, h.Surface.ViewportFraction);
         }
 
         Press(h.Window, Key.Home);
         h.Surface.ScrollByPixels(10 * RowSurface.RowHeight);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(atTop, h.Surface.ViewportFraction);
     });
 
@@ -156,12 +151,12 @@ public sealed class TreeSurfaceTests
 
         // The middle of the travel is the middle of the file, not the middle less a thumb.
         h.Surface.ScrollToFraction(travel / 2);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.InRange(h.Surface.RealizedRows[0].Start, h.Bytes.Length * 4 / 10, h.Bytes.Length * 6 / 10);
 
         // And the bottom of it is the end.
         h.Surface.ScrollToFraction(travel);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.True(h.Surface.ShowsEnd);
         Assert.Equal(h.Rows[^1].Key, h.Surface.RealizedRows[^1].Key);
     });
@@ -189,14 +184,14 @@ public sealed class TreeSurfaceTests
             previous = top;
         }
 
-        await PumpAsync();
+        await PumpAsync(20);
     });
 
     [AvaloniaFact]
     public Task ScrollingUpSlowlyFromTheEndNeverSnapsBack() => WithSurface(defaultDepth: 9, async h =>
     {
         h.Surface.ScrollToEnd();
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.True(h.Surface.ShowsEnd);
         Assert.Equal(h.Rows[^1].Key, h.Surface.RealizedRows[^1].Key);
 
@@ -210,7 +205,7 @@ public sealed class TreeSurfaceTests
             previous = top;
         }
 
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.False(h.Surface.ShowsEnd);
         Assert.True(previous < h.Rows.Count - FullRows - 20);
     });
@@ -224,7 +219,7 @@ public sealed class TreeSurfaceTests
     public Task ScrollingDownPastTheEndStaysPut() => WithSurface(defaultDepth: 9, async h =>
     {
         h.Surface.ScrollToEnd();
-        await PumpAsync();
+        await PumpAsync(20);
         var top = h.Surface.RealizedRows[0].Key;
         double pixel = h.Surface.AnchorPixel;
         Assert.Equal(h.Rows[^1].Key, h.Surface.RealizedRows[^1].Key);
@@ -238,7 +233,7 @@ public sealed class TreeSurfaceTests
             Assert.True(h.Surface.ShowsEnd);
         }
 
-        await PumpAsync();
+        await PumpAsync(20);
     });
 
     /// <summary>Coming down to the end in small steps, the view only ever moves down, and stops.</summary>
@@ -247,7 +242,7 @@ public sealed class TreeSurfaceTests
     {
         h.Surface.ScrollToEnd();
         h.Surface.ScrollByPixels(-5 * RowSurface.RowHeight);
-        await PumpAsync();
+        await PumpAsync(20);
 
         double previous = double.MinValue;
         for (int step = 0; step < 200; step++)
@@ -260,7 +255,7 @@ public sealed class TreeSurfaceTests
         }
 
         Assert.True(h.Surface.ShowsEnd);
-        await PumpAsync();
+        await PumpAsync(20);
     });
 
     [AvaloniaFact]
@@ -276,17 +271,17 @@ public sealed class TreeSurfaceTests
             Assert.Equal(h.Rows[i].Key, h.Surface.SelectedRow!.Value.Key);
         }
 
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Contains(h.Surface.SelectedRow!.Value.Key, Keys(h.Surface.RealizedRows));
         Assert.Equal(h.Surface.SelectedRow!.Value.Key, h.Surface.RealizedRows[FullRows - 1].Key);
 
         Press(h.Window, Key.End);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(h.Rows[^1].Key, h.Surface.SelectedRow!.Value.Key);
         Assert.Contains(h.Rows[^1].Key, Keys(h.Surface.RealizedRows));
 
         Press(h.Window, Key.Home);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(h.Rows[0].Key, h.Surface.SelectedRow!.Value.Key);
         Assert.Equal(h.Rows[0].Key, h.Surface.RealizedRows[0].Key);
     });
@@ -300,14 +295,14 @@ public sealed class TreeSurfaceTests
         Assert.Equal(TreeRowShape.Open, root.Shape);
 
         Press(h.Window, Key.Left);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.False(h.Surface.SelectedRow!.Value.IsExpanded);
         var nextTopLevel = h.Rows.First(r => r.Depth == 0 && r.Node.ValueStart != root.Node.ValueStart);
         Assert.Equal(nextTopLevel.Key, h.Surface.RealizedRows[1].Key); // the next top-level value follows at once
 
         Press(h.Window, Key.Right);
         Press(h.Window, Key.Right); // into the first child
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(h.Rows[1].Key, h.Surface.SelectedRow!.Value.Key);
 
         Press(h.Window, Key.Left); // back up to the parent
@@ -323,7 +318,7 @@ public sealed class TreeSurfaceTests
         var target = reference.Current;
 
         h.Surface.Reveal(h.Bytes.Length / 2, expandAncestors: true);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(target.Key, h.Surface.SelectedRow!.Value.Key);
         int onScreen = Keys(h.Surface.RealizedRows).IndexOf(target.Key);
@@ -341,7 +336,7 @@ public sealed class TreeSurfaceTests
             Assert.InRange(h.Surface.CachedLayoutCount, 0, 3 * (FullRows + 1));
         }
 
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(h.Rows[^1].Key, h.Surface.SelectedRow!.Value.Key);
         Assert.Equal(h.Rows[^1].Key, h.Surface.RealizedRows[^1].Key);
     });
@@ -355,7 +350,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(translated, MouseButton.Left);
         h.Window.MouseUp(translated, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.False(h.Surface.RealizedRows[0].IsExpanded);
         Assert.Equal(h.Rows[0].Key, h.Surface.SelectedRow!.Value.Key);
@@ -371,7 +366,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(point, MouseButton.Left);
         h.Window.MouseUp(point, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.False(h.Surface.RealizedRows[index].IsExpanded);
     });
@@ -484,7 +479,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(point, MouseButton.Left);
         h.Window.MouseUp(point, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.True(h.Document.Expand.IsExpanded(closed.Node.ValueStart, closed.Depth));
     }, painter: bytes => new TwoPanePainter(bytes));
@@ -503,7 +498,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(point, MouseButton.Left, Command);
         h.Window.MouseUp(point, MouseButton.Left, Command);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(leaf.Node.ValueStart, clicked?.Link);
     }, painter: bytes => new TwoPanePainter(bytes));
@@ -511,7 +506,7 @@ public sealed class TreeSurfaceTests
     [AvaloniaFact]
     public Task TwoPanes_ClipRatherThanPan() => WithSurface(defaultDepth: 9, async h =>
     {
-        await PumpAsync();
+        await PumpAsync(20);
 
         // Every atom's right pane is far wider than its half, and still nothing asks to pan.
         Assert.Equal(0, h.Surface.WidestRowWidth);
@@ -557,7 +552,7 @@ public sealed class TreeSurfaceTests
     {
         // Scrolled, so the top row's ancestors are off screen and their markers still count.
         h.Surface.ScrollByPixels(scrolledRows * RowSurface.RowHeight);
-        await PumpAsync();
+        await PumpAsync(20);
 
         var rows = h.Surface.RealizedRows;
         for (int i = 0; i < rows.Count; i++)
@@ -591,7 +586,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(translated, MouseButton.Left, Command);
         h.Window.MouseUp(translated, MouseButton.Left, Command);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.NotNull(clicked);
         Assert.Equal(leaf.Node.ValueStart, clicked!.Link);
@@ -611,7 +606,7 @@ public sealed class TreeSurfaceTests
         var translated = h.Surface.TranslatePoint(h.Surface.LinkBounds(leafIndex)!.Value.Center, h.Window)!.Value;
         h.Window.MouseDown(translated, MouseButton.Left);
         h.Window.MouseUp(translated, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Null(clicked);
         Assert.Equal(leaf.Key, h.Surface.SelectedRow!.Value.Key);
@@ -653,7 +648,7 @@ public sealed class TreeSurfaceTests
 
         h.Window.MouseDown(point, MouseButton.Left);
         h.Window.MouseUp(point, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(leaf.Node.ValueStart, clicked?.Link);
 
@@ -675,7 +670,7 @@ public sealed class TreeSurfaceTests
             new Point(h.Surface.ArrowX(index) + TreeSurface.ToggleWidth + 2, index * RowSurface.RowHeight + RowSurface.RowHeight / 2), h.Window)!.Value;
 
         h.Window.MouseMove(RowPoint(second));
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.True(h.Surface.ShowsActions(second));
         Assert.False(h.Surface.ShowsActions(first));
 
@@ -683,7 +678,7 @@ public sealed class TreeSurfaceTests
         h.Window.MouseDown(RowPoint(first), MouseButton.Left);
         h.Window.MouseUp(RowPoint(first), MouseButton.Left);
         h.Window.MouseMove(RowPoint(second));
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.True(h.Surface.ShowsActions(first));
         Assert.True(h.Surface.ShowsActions(second));
     }, painter: bytes => new ChippingPainter(bytes));
@@ -733,7 +728,7 @@ public sealed class TreeSurfaceTests
         var point = h.Surface.TranslatePoint(bounds.Center, h.Window)!.Value;
         h.Window.MouseDown(point, MouseButton.Left);
         h.Window.MouseUp(point, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(leaf.Node.ValueStart, clicked?.Link);
     }, painter: bytes => new OverlongPainter(bytes));
@@ -745,7 +740,7 @@ public sealed class TreeSurfaceTests
         var list = h.Surface.RealizedRows.First(r => r.Shape == TreeRowShape.Open && r.Depth == 1);
 
         h.Surface.ToggleDeep(list);
-        await PumpAsync();
+        await PumpAsync(20);
 
         var everything = new TreeCursor(h.Document.Index, h.Document.Reader, new TreeExpandState(99));
         var shown = new TreeCursor(h.Document.Index, h.Document.Reader, h.Document.Expand);
@@ -760,7 +755,7 @@ public sealed class TreeSurfaceTests
         shown.SeekTo(list.Start);
         h.Surface.ToggleDeep(shown.Current);
         h.Surface.ToggleDeep(shown.Current with { IsExpanded = false }); // open again: only the default beneath
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(root.Key, h.Surface.RealizedRows[0].Key);
     });
 
@@ -771,7 +766,7 @@ public sealed class TreeSurfaceTests
         Assert.Equal(2, lists.Count);
 
         h.Surface.ToggleDeep(lists[0]);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.True(h.Document.Expand.IsExpanded(lists[0].Node.ValueStart, 1));
         Assert.False(h.Document.Expand.IsExpanded(lists[1].Node.ValueStart, 1));
@@ -786,7 +781,7 @@ public sealed class TreeSurfaceTests
         var root = h.Surface.RealizedRows[0];
 
         h.Surface.ToggleDeep(root);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(1, limitReached);
         var everything = new TreeCursor(h.Document.Index, h.Document.Reader, new TreeExpandState(99));
@@ -814,7 +809,7 @@ public sealed class TreeSurfaceTests
         h.Window.MouseDown(from, MouseButton.Left);
         h.Window.MouseMove(to);
         h.Window.MouseUp(to, MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(160, gutter.Width, 1);
         Assert.Null(h.Surface.SelectedRow); // a drag on the edge is not a click on a row
@@ -858,7 +853,7 @@ public sealed class TreeSurfaceTests
         try
         {
             window.Show();
-            await PumpAsync();
+            await PumpAsync(20);
 
             // At the edge: the row holding the last indexed byte, or the one just after it.
             const int OneRow = 200;

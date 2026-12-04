@@ -9,6 +9,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 [assembly: AvaloniaTestApplication(typeof(Argonaut.Tests.Features.Raw.HeadlessTestApp))]
 
@@ -67,12 +68,6 @@ public sealed class RawViewVirtualizationTests : IDisposable
         return path;
     }
 
-    private static async Task PumpAsync(int milliseconds = 50)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private static RawTextSurface SurfaceOf(Window window)
         => window.GetVisualDescendants().OfType<RawTextSurface>().First();
 
@@ -91,7 +86,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -103,7 +98,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
 
             // A search reveal deep in the file: scrolls there, and must not walk to it.
             vm.SelectRow(initialRowCount - 5);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
             Assert.InRange(vm.Rows.MaterializedRowCount, 1, 2_000);
             Assert.InRange(surface.RealizedRowCount, 1, ViewportRows);
@@ -129,14 +124,14 @@ public sealed class RawViewVirtualizationTests : IDisposable
             // Pump until the background re-index completes and growth notifications drain.
             for (int i = 0; i < 200 && !vm.IndexingTask.IsCompleted; i++)
             {
-                await PumpAsync();
+                await PumpAsync(50);
                 Probe("scan", i);
             }
 
             await vm.IndexingTask;
             for (int i = 0; i < 10; i++)
             {
-                await PumpAsync();
+                await PumpAsync(50);
                 window.UpdateLayout();
                 Probe("drain", i);
             }
@@ -175,14 +170,14 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
             int lastRow = vm.RowCount - 1;
 
             surface.ScrollRowIntoView(lastRow);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             Assert.InRange(surface.RealizedRowCount, 1, ViewportRows);
@@ -215,7 +210,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -269,7 +264,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -313,7 +308,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -329,7 +324,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             await vm.IndexingTask;
             for (int i = 0; i < 20; i++)
             {
-                await PumpAsync();
+                await PumpAsync(50);
                 window.UpdateLayout();
             }
 
@@ -378,7 +373,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
@@ -406,7 +401,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
 
             for (int i = 0; i < 10; i++)
             {
-                await PumpAsync();
+                await PumpAsync(50);
                 window.UpdateLayout();
             }
 
@@ -440,14 +435,14 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
             int target = 20_000;
 
             surface.RevealRow(target);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var range = surface.RealizedRowRange;
@@ -485,14 +480,14 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);
             int justBelow = surface.RealizedRowRange.Last + 1;
 
             surface.ScrollRowIntoView(justBelow);
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             // It comes into view at the bottom, having moved by about one row - so the top
@@ -542,7 +537,7 @@ public sealed class RawViewVirtualizationTests : IDisposable
             var view = new RawView { DataContext = vm };
             window = new Window { Width = 900, Height = 600, Content = view };
             window.Show();
-            await PumpAsync();
+            await PumpAsync(50);
             window.UpdateLayout();
 
             var surface = SurfaceOf(window);

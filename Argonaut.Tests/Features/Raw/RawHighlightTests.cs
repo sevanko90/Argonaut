@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -41,12 +42,6 @@ public sealed class RawHighlightTests : IDisposable
         string path = Path.Combine(tempDir, "doc.txt");
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
         return path;
-    }
-
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
     }
 
     /// <summary>Rebuilds the row's layout the way the surface does, so rectangles line up.</summary>

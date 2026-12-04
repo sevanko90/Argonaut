@@ -8,6 +8,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw.Highlighting;
 
@@ -39,12 +40,6 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
         string path = Path.Combine(tempDir, "doc.json");
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
         return path;
-    }
-
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private static Dictionary<RawTextStyle, IBrush> AllBrushes()

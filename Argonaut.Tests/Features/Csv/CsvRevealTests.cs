@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Csv;
 
@@ -19,11 +20,6 @@ namespace Argonaut.Tests.Features.Csv;
 /// </summary>
 public sealed class CsvRevealTests
 {
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     private static string WriteCsv(int rows)
     {

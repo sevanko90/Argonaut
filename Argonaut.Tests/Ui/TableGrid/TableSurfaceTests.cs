@@ -10,6 +10,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.TableGrid;
 
@@ -79,12 +80,6 @@ public sealed class TableSurfaceTests
         return TableStructure.FromMaxChars(names, Enumerable.Repeat(10, columns).ToArray());
     }
 
-    private static async Task PumpAsync(int milliseconds = 20)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private static async Task Run(Func<TableSurface, Window, Rows, Task> test, int rowCount = 1_000_000, int columns = 4)
     {
         var rows = new Rows(rowCount, columns);
@@ -93,7 +88,7 @@ public sealed class TableSurfaceTests
         try
         {
             window.Show();
-            await PumpAsync();
+            await PumpAsync(20);
             window.UpdateLayout();
             await test(surface, window, rows);
             return;
@@ -122,7 +117,7 @@ public sealed class TableSurfaceTests
         try
         {
             window.Show();
-            await PumpAsync();
+            await PumpAsync(20);
             window.UpdateLayout();
             bars.Refresh();
             await test(surface, window, pan);
@@ -139,7 +134,7 @@ public sealed class TableSurfaceTests
     {
         window.UpdateLayout();
         window.CaptureRenderedFrame();
-        await PumpAsync();
+        await PumpAsync(20);
     }
 
     [AvaloniaFact]
@@ -170,7 +165,7 @@ public sealed class TableSurfaceTests
         double before = surface.ViewportFraction;
 
         rows.Grow(1_000);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.True(surface.ViewportFraction < before);
         Assert.True(surface.ScrollFraction > 0);
@@ -182,7 +177,7 @@ public sealed class TableSurfaceTests
         double y = TableSurface.HeaderHeight + 2.5 * TableSurface.RowHeight;
         window.MouseDown(new Point(surface.GutterWidth + 30, y), MouseButton.Left);
         window.MouseUp(new Point(surface.GutterWidth + 30, y), MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
         Assert.Equal(2, surface.SelectedIndex);
 
         window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.None, string.Empty);
@@ -208,7 +203,7 @@ public sealed class TableSurfaceTests
         window.MouseMove(new Point(edge + 25, 10));
         window.MouseMove(new Point(edge + 60, 10));
         window.MouseUp(new Point(edge + 60, 10), MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(before + 60, columns.Width(1), 1);
         Assert.True(columns.IsUserSized(1));
@@ -219,7 +214,7 @@ public sealed class TableSurfaceTests
         window.MouseUp(new Point(first, 10), MouseButton.Left);
         window.MouseDown(new Point(first, 10), MouseButton.Left);
         window.MouseUp(new Point(first, 10), MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         // Whichever is widest as drawn: the 'i's here, where every glyph is as wide as the next;
         // the 'W's in a proportional font.
@@ -246,7 +241,7 @@ public sealed class TableSurfaceTests
         window.MouseMove(new Point(edge + 25, 10));
         window.MouseMove(new Point(edge + 60, 10));
         window.MouseUp(new Point(edge + 60, 10), MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.Equal(300, pan.Value);
         Assert.Equal(300, surface.PanOffset);
@@ -255,7 +250,7 @@ public sealed class TableSurfaceTests
         surface.ColumnHeaders = Enumerable.Range(0, columns.Count)
             .Select(c => new TableColumnHeader([new TableHeaderPiece($"field{c}", "Open")], $"field{c}"))
             .ToArray();
-        await PumpAsync();
+        await PumpAsync(20);
 
         Assert.NotSame(columns, surface.Columns);
         Assert.Equal(300, pan.Value);
@@ -271,7 +266,7 @@ public sealed class TableSurfaceTests
         window.MouseDown(new Point(edge, 10), MouseButton.Left);
         window.MouseMove(new Point(edge + 40, 10));
         window.MouseUp(new Point(edge + 40, 10), MouseButton.Left);
-        await PumpAsync();
+        await PumpAsync(20);
         double dragged = columns.Width(2);
 
         surface.Structure = Structure(4, "Header");

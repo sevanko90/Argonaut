@@ -278,6 +278,21 @@ worked, which hid it.
   is the pattern - load `{ "separator": ", " }` and assert it equals `new Recipe { Separator = ", " }`.
 - The settings blocks (`ISettingsBlock`) are all settable classes already; keep new ones that way.
 
+## Headless UI tests: an async Dispatch body ends with `return true;`
+
+`HeadlessUnitTestSession.Dispatch` has no overload for a plain `Task`. An `async () => { ... }` body
+that returns nothing binds to `Dispatch<TResult>(Func<TResult>)` with `TResult = Task`, and that
+completes as soon as the body hands its task back - at its first `await`. The test reports success
+there; everything after the await runs unobserved, so an assertion that fails cannot fail the test.
+
+- **End every async body with `return true;`** (`session.Dispatch(async () => { ...; return true; },
+  CancellationToken.None)`). That selects `Dispatch<TResult>(Func<Task<TResult>>)`, which waits for
+  the whole body. A helper that forwards a test body (`WithView`, `Run`) does it once for all its
+  callers. A body with no await can use the synchronous `Dispatch(() => ...)`.
+- **A new test for a race or a teardown ordering must be seen to fail without its fix** before it is
+  trusted: one that passed vacuously this way is how the trap was found
+  (`ImageViewModelTests`, whose release-on-dispose tests passed with the fix removed).
+
 ## Naming: say what it means, not what it is
 
 Names carry intent. A member named for its *type* or its *mechanism* forces every reader to go

@@ -1,5 +1,6 @@
 using Argonaut.Engine.Bytes;
 using Argonaut.Features.Hex;
+using Argonaut.Ui.Documents;
 
 namespace Argonaut.Tests.Features.Hex;
 

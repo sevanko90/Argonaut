@@ -1,0 +1,48 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:images="clr-namespace:Argonaut.Features.Images"
+             x:Class="Argonaut.Features.Images.ImageView"
+             x:DataType="images:ImageViewModel">
+    <!-- The picture, fitted inside the window (never enlarged past its own size) or at its actual
+         size and scrolled. Why there is none, when there is none. -->
+    <UserControl.Styles>
+        <Style Selector="ScrollViewer.fit">
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+        </Style>
+        <Style Selector="ScrollViewer.actual">
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+        </Style>
+        <Style Selector="Image.fit">
+            <Setter Property="Stretch" Value="Uniform" />
+            <Setter Property="StretchDirection" Value="DownOnly" />
+        </Style>
+        <Style Selector="Image.actual">
+            <Setter Property="Stretch" Value="None" />
+        </Style>
+    </UserControl.Styles>
+
+    <Border Background="{DynamicResource AppWindowBackgroundBrush}" ClipToBounds="True">
+        <Grid>
+            <ScrollViewer Classes.fit="{Binding !ShowsActualSize}" Classes.actual="{Binding ShowsActualSize}">
+                <Image x:Name="Shown"
+                       Source="{Binding Picture}"
+                       Classes.fit="{Binding !ShowsActualSize}"
+                       Classes.actual="{Binding ShowsActualSize}"
+                       RenderOptions.BitmapInterpolationMode="HighQuality"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       Margin="16" />
+            </ScrollViewer>
+            <TextBlock Text="{Binding Problem}"
+                       IsVisible="{Binding Problem, Converter={x:Static ObjectConverters.IsNotNull}}"
+                       Foreground="{DynamicResource AppMutedTextBrush}"
+                       TextWrapping="Wrap"
+                       TextAlignment="Center"
+                       MaxWidth="480"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center" />
+        </Grid>
+    </Border>
+</UserControl>

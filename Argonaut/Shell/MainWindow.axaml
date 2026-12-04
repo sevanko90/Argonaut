@@ -19,6 +19,7 @@
         xmlns:icons="clr-namespace:Argonaut.Ui.Icons"
         xmlns:documents="clr-namespace:Argonaut.Ui.Documents"
         xmlns:hex="clr-namespace:Argonaut.Features.Hex"
+        xmlns:images="clr-namespace:Argonaut.Features.Images"
         Title="{Binding Title}"
         Background="{DynamicResource AppPanelBackgroundBrush}"
         Width="1000" Height="700">
@@ -55,6 +56,11 @@
             </DataTemplate>
         </documents:FreshViewTemplate>
         <documents:FreshViewTemplate>
+            <DataTemplate DataType="images:ImageViewModel">
+                <images:ImageView />
+            </DataTemplate>
+        </documents:FreshViewTemplate>
+        <documents:FreshViewTemplate>
             <DataTemplate DataType="diff:JsonDiffViewModel">
                 <diff:JsonDiffView />
             </DataTemplate>
@@ -70,8 +76,18 @@
             </DataTemplate>
         </documents:FreshViewTemplate>
         <documents:FreshViewTemplate>
+            <DataTemplate DataType="images:ImageToolbarViewModel">
+                <images:ImageToolbarView />
+            </DataTemplate>
+        </documents:FreshViewTemplate>
+        <documents:FreshViewTemplate>
             <DataTemplate DataType="hex:HexToolbarViewModel">
                 <hex:HexToolbarView />
+            </DataTemplate>
+        </documents:FreshViewTemplate>
+        <documents:FreshViewTemplate>
+            <DataTemplate DataType="csv:CsvToolbarViewModel">
+                <csv:CsvToolbarView />
             </DataTemplate>
         </documents:FreshViewTemplate>
         <documents:FreshViewTemplate>

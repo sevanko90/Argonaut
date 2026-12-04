@@ -47,6 +47,7 @@ public class StartupArgumentsTests
     [Theory]
     [InlineData("raw", FileTypeDetector.FileKind.Unidentified)]
     [InlineData("hex", FileTypeDetector.FileKind.Hex)]
+    [InlineData("image", FileTypeDetector.FileKind.Image)]
     [InlineData("CSV", FileTypeDetector.FileKind.Csv)]
     [InlineData("ndjson", FileTypeDetector.FileKind.Ndjson)]
     [InlineData("xml", FileTypeDetector.FileKind.Xml)]
@@ -60,7 +61,7 @@ public class StartupArgumentsTests
 
     [Fact]
     public void Names_the_views_when_one_is_unknown()
-        => Assert.Equal("--view: \"tree\" is not a view. Use one of: json, ndjson, xml, csv, tsv, raw, hex.", Parse("a.json", "--view", "tree").Error);
+        => Assert.Equal("--view: \"tree\" is not a view. Use one of: json, ndjson, xml, csv, tsv, raw, hex, image.", Parse("a.json", "--view", "tree").Error);
 
     [Fact]
     public void Keeps_positional_paths_in_order_around_options()

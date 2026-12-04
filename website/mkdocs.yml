@@ -59,6 +59,7 @@ nav:
       - CSV and TSV: views/csv.md
       - Text: views/text.md
       - Hex: views/hex.md
+      - Image: views/image.md
   - Features:
       - Value hints: features/hints.md
       - JSON Schema: features/schema.md

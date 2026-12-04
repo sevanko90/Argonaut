@@ -2,6 +2,7 @@ using System;
 using System.Buffers;
 using System.Text;
 using Argonaut.Engine.Bytes;
+using Argonaut.Engine.Images;
 
 namespace Argonaut.Engine.Detection;
 
@@ -43,6 +44,11 @@ public static class FileTypeDetector
         /// detected as, and a view any document can be switched to.
         /// </summary>
         Hex,
+        /// <summary>
+        /// A PNG, JPEG, GIF or WebP image, shown as the picture - what binary data whose header
+        /// reads as one of those is detected as. Its bytes are a switch away, in the hex view.
+        /// </summary>
+        Image,
     }
 
     private const int ChunkSize = 64 * 1024;
@@ -67,7 +73,10 @@ public static class FileTypeDetector
         var mmap = origin.Open();
         try
         {
-            return IsBinary(origin.MediaType, mmap) ? FileKind.Hex : Detect(mmap);
+            if (!IsBinary(origin.MediaType, mmap))
+                return Detect(mmap);
+
+            return IsImage(mmap) ? FileKind.Image : FileKind.Hex;
         }
         finally
         {
@@ -80,6 +89,11 @@ public static class FileTypeDetector
     private static bool IsBinary(string? mediaType, IByteSource source)
         => BinaryContent.IsBinaryMediaType(mediaType)
             ?? BinaryContent.LooksBinary(source.GetContiguousSpan(0, (int)Math.Min(source.AvailableLength, BinaryContent.SniffLength)));
+
+    /// <summary>Whether the document starts with an image header the image view can size - read
+    /// from what is contiguous at the start, up to <see cref="ImageHeader.PrefixLength"/>.</summary>
+    private static bool IsImage(IByteSource source)
+        => ImageHeader.TryRead(source.GetContiguousSpan(0, (int)Math.Min(source.AvailableLength, ImageHeader.PrefixLength)), out _);
 
     private static FileKind Detect(IByteSource mmap)
     {
@@ -158,6 +172,16 @@ public static class FileTypeDetector
                 // Showing bytes as bytes never fails.
                 reason = "";
                 return true;
+
+            case FileKind.Image:
+                if (IsImage(mmap))
+                {
+                    reason = "";
+                    return true;
+                }
+
+                reason = "This isn't a PNG, JPEG, GIF or WebP image, or its header doesn't say how large it is.";
+                return false;
 
             case FileKind.Unidentified:
                 // Raw is the guaranteed-safe fallback - always plausible.

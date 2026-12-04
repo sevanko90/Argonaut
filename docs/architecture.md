@@ -37,7 +37,8 @@ them). Keep this in sync when the ownership chain changes.
   Detection decides binary first: a response's media type (`IByteOrigin.MediaType`) when it is
   decisive (an image, PDF, archive - or a text type, which rules binary out), otherwise the first
   8 KB - a known signature, or a NUL outside a UTF-16/32 BOM. A binary document opens in Hex, which
-  any document can also be switched to (and `--view hex`). `HexRows` is the geometry - 16 bytes a
+  any document can also be switched to (and `--view hex`), unless it is an image the image view
+  reads (below). `HexRows` is the geometry - 16 bytes a
   row, every position arithmetic on the offset, rows as `long` - so there is no index and any size
   opens at once; `HexSurface` draws the rows on screen with `RowSurface`'s exact scroll model in
   three panels (a pinned offset gutter, the bytes, their text) under a pinned header, colouring
@@ -62,6 +63,14 @@ them). Keep this in sync when the ownership chain changes.
   and over `ISystemLauncher.OpenFile`. A document with no file of its own is staged for opening
   under its suggested name in the app's `Opened` folder, cleared at each start. The line-ending
   indicator is not shown in Hex. Find in hex is still to come: [hex-view-plan.md](hex-view-plan.md).
+- **The image view** (`Features/Images`, `Engine/Images/ImageHeader`). A binary document whose
+  first megabyte holds a PNG, JPEG, GIF or WebP header with a size in it opens as the picture
+  (`--view image`). `ImageHeader` reads the format and pixel size without decoding; the decode
+  runs on the background from a source it owns and releases, waits for a streamed response to
+  settle first, and scales anything over 4,096 px on its longer side down as it decodes, so the
+  picture costs 64 MB at most. Nothing over 512 MB is decoded. It shares the hex toolbar's
+  Save as… and Open in default app (`IDocumentExportActions`, in `Ui/Documents` since both use
+  it), and like Hex shows no line endings.
 - **The struct decoder** (`Features/Hex/Structs`) reads the bytes at the caret as a pasted C/C++
   or C# struct, in the hex side panel's Structures (the definition) and Struct (the tree) tabs.
   `StructParser` picks the language from the text and reads the declarations only - structs,

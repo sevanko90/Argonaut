@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
@@ -9,10 +11,12 @@ using Argonaut.Engine.Indexing;
 using Argonaut.Engine.Indexing.Lines;
 using Argonaut.Engine.Progress;
 using Argonaut.Engine.Selection;
+using Argonaut.Features.Csv.Markdown;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Documents.Numbering;
 using Argonaut.Ui.Find;
+using Argonaut.Ui.Notifications;
 using Argonaut.Ui.TableGrid;
 
 namespace Argonaut.Features.Csv;
@@ -54,11 +58,20 @@ public sealed class CsvViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     private int? rowShownAtTop;
 
     private readonly LineNumberingPreference? lineNumbers;
+    private readonly IExportDestination? exportDestination;
+    private CsvToolbarViewModel? toolbar;
+    private bool isIndexed;
+
+    /// <summary>The most a Markdown table copy reads: past it, the clipboard is the wrong place for
+    /// the table, and saving it is offered instead. The same bound as a hex view copy.</summary>
+    internal const long MaxCopyBytes = 16L * 1024 * 1024;
 
     /// <param name="lineNumbers">How an excerpt numbers its lines; null numbers from the start.</param>
-    public CsvViewModel(LineNumberingPreference? lineNumbers = null)
+    /// <param name="exportDestination">Where Save as Markdown writes; null offers only the copy.</param>
+    public CsvViewModel(LineNumberingPreference? lineNumbers = null, IExportDestination? exportDestination = null)
     {
         this.lineNumbers = lineNumbers;
+        this.exportDestination = exportDestination;
     }
 
     protected override IDocumentSession? Session => this.session;
@@ -80,8 +93,86 @@ public sealed class CsvViewModel : IndexedDocumentViewModel, IByteRangeNavigable
 
     public CsvRowCollection Rows => this.rows ?? throw new InvalidOperationException("LoadAsync must complete before Rows is accessed.");
 
-    /// <summary>CSV has no header-region toolbar (no date hints, no tree to expand).</summary>
-    public override object? Toolbar => null;
+    /// <summary>The Markdown table actions.</summary>
+    public override object? Toolbar => this.toolbar ??= new CsvToolbarViewModel(this);
+
+    /// <summary>True once the whole document is indexed - what the Markdown table actions wait
+    /// for, since a table is written from a whole document, never from the part arrived so far.</summary>
+    public bool IsIndexed
+    {
+        get => this.isIndexed;
+        private set => SetField(ref this.isIndexed, value);
+    }
+
+    /// <summary>Whether Save as Markdown has somewhere to save to.</summary>
+    public bool CanSaveMarkdown => this.exportDestination is not null;
+
+    /// <summary>
+    /// The document as a Markdown table, for the clipboard - or null, with a toast saying why,
+    /// when it is larger than <see cref="MaxCopyBytes"/>. Written on the background from a source
+    /// of its own, so it is safe whatever happens to this document meanwhile.
+    /// </summary>
+    public async Task<string?> MarkdownTableForClipboardAsync()
+    {
+        if (this.Origin is not { } origin || !IsIndexed)
+            return null;
+
+        var source = origin.Open();
+        try
+        {
+            if (source.AvailableLength > MaxCopyBytes)
+            {
+                ToastService.Show($"The table is too large to copy ({source.AvailableLength / (1024 * 1024)} MB). Save it as Markdown instead.");
+                return null;
+            }
+
+            byte delimiter = this.delimiter;
+            string[]? names = MarkdownColumnNames();
+            return await Task.Run(() =>
+            {
+                using var output = new MemoryStream();
+                CsvMarkdownTable.Write(source, delimiter, names, output, CancellationToken.None);
+                return Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length);
+            });
+        }
+        finally
+        {
+            source.Release();
+        }
+    }
+
+    /// <summary>
+    /// Asks where to save the document as a Markdown table, then writes it there on the
+    /// background from a source of its own - so switching views or closing the document while a
+    /// large table is written lets it finish.
+    /// </summary>
+    public Task SaveMarkdownTableAsync()
+    {
+        if (this.exportDestination is not { } destination || this.Origin is not { } origin || !IsIndexed)
+            return Task.CompletedTask;
+
+        byte delimiter = this.delimiter;
+        string[]? names = MarkdownColumnNames();
+        return destination.SaveAsync(Path.ChangeExtension(origin.DisplayName, ".md"), output =>
+        {
+            var source = origin.Open();
+            try
+            {
+                CsvMarkdownTable.Write(source, delimiter, names, output, CancellationToken.None);
+            }
+            finally
+            {
+                source.Release();
+            }
+        });
+    }
+
+    /// <summary>The names <see cref="CsvMarkdownTable.Write"/> heads the table with, following the
+    /// grid: none of its own when the first line is the header, the whole file's header for an
+    /// excerpt that borrows it, and numbered columns when the tickbox says the first line is
+    /// data.</summary>
+    private string[]? MarkdownColumnNames()
+        => !this.isHeaderRow ? [] : this.headerFromWhole ? this.headerFields : null;
 
     public TableStructure Structure => this.structure ?? throw new InvalidOperationException("LoadAsync must complete before Structure is accessed.");
 
@@ -325,6 +416,7 @@ public sealed class CsvViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         this.indexBasis?.Keep(FileLineAnchors.Key, this.session?.Index.DetachAnchors());
         StatusDetail = $"{RowCount:N0} rows";
         MeasureWidestGutterLabel();
+        IsIndexed = true;
     }
 
     /// <summary>Indexing stopped early (failure, or cancellation on <paramref name="failure"/> null).</summary>

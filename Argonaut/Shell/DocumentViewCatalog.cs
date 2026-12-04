@@ -9,6 +9,7 @@ using Argonaut.Engine.Progress;
 using Argonaut.Engine.Settings;
 using Argonaut.Engine.Transforms;
 using Argonaut.Features.Csv;
+using Argonaut.Features.Csv.Markdown;
 using Argonaut.Features.Hex;
 using Argonaut.Features.Json;
 using Argonaut.Features.Json.Schema;
@@ -69,11 +70,14 @@ public sealed class DocumentViewCatalog
     /// no saving. The recent ones are sealed by <paramref name="settingsSealer"/> too.</param>
     /// <param name="exportActions">What the hex view's toolbar offers - saving a copy, opening in
     /// another app; null offers neither.</param>
+    /// <param name="exportDestination">Where a view saves a file it writes itself (the CSV view's
+    /// Markdown table); null offers no such save.</param>
     /// <param name="schemaMatcher">Measures the schema catalog against each JSON document; one
     /// over the catalog's files, kept for the catalog's life, when null.</param>
     public DocumentViewCatalog(ISettingsStore settings, JsonSchemaCatalog schemaCatalog, LineNumberingPreference? lineNumbers = null,
         IRecipeStore? recipes = null, ISystemLauncher? launcher = null, ISchemaMatcher? schemaMatcher = null,
-        ISettingsSealer? settingsSealer = null, IDocumentExportActions? exportActions = null, IStructDefinitionStore? structDefinitions = null)
+        ISettingsSealer? settingsSealer = null, IDocumentExportActions? exportActions = null, IStructDefinitionStore? structDefinitions = null,
+        IExportDestination? exportDestination = null)
     {
         this.schemaCatalog = schemaCatalog;
         this.launcher = launcher;
@@ -91,7 +95,7 @@ public sealed class DocumentViewCatalog
             (() => new JsonViewModel(jsonView, schemaBindings, schemaCatalog, launcher, schemaMatcher), (vm, _, o, r) => ((JsonViewModel)vm).LoadAsync(o, r)),
             (() => new NdJsonViewModel(jsonView, schemaBindings, schemaCatalog, lineNumbers, launcher, schemaMatcher), (vm, _, o, r) => ((NdJsonViewModel)vm).LoadAsync(o, r)),
             (() => new XmlViewModel(xmlView, launcher), (vm, _, o, r) => ((XmlViewModel)vm).LoadAsync(o, r)),
-            (() => new CsvViewModel(lineNumbers), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
+            (() => new CsvViewModel(lineNumbers, exportDestination), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
             (() => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
             (() => new HexViewModel(exportActions, hexView, structDefinitions, recentStructs), (vm, _, o, _) => ((HexViewModel)vm).LoadAsync(o)),
         ];

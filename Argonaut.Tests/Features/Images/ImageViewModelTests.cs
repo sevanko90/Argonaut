@@ -47,7 +47,7 @@ public sealed class ImageViewModelTests
         Assert.NotNull(vm.Picture);
         Assert.Null(vm.Problem);
         Assert.StartsWith("Image · PNG · 640 × 480 · ", vm.StatusDetail);
-        Assert.Equal("PNG image · 640 × 480", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).Description);
+        Assert.Equal("PNG image · 640 × 480 px", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).Description);
     });
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class ImageViewModelTests
 
         Assert.Equal(ImageViewModel.MaxDecodedSide, vm.Picture!.PixelSize.Width);
         Assert.True(vm.IsDownscaled);
-        Assert.Contains("8,192 × 2,048, shown at 4,096 × ", vm.StatusDetail);
+        Assert.StartsWith("Image · PNG · 8,192 × 2,048 · ", vm.StatusDetail);
     });
 
     [Fact]
@@ -102,6 +102,56 @@ public sealed class ImageViewModelTests
 
         Assert.Null(vm.Picture);
     });
+
+    [Fact]
+    public Task APictureDrawnSmallerThanItself_IsBadgedAsScaled() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin(Png(1600, 1000), "landscape.png"));
+        await vm.IndexingTask;
+        var toolbar = Assert.IsType<ImageToolbarViewModel>(vm.Toolbar);
+
+        vm.RecordShownSize(968.6, 605.4);
+
+        Assert.True(toolbar.IsScaled);
+        Assert.Equal("shown at 969 × 605 px", toolbar.ShownText);
+        Assert.Equal("Scaled to 61%", toolbar.ScaleText);
+    });
+
+    [Fact]
+    public Task APictureDrawnAtItsOwnSize_IsNotBadged() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin(Png(1600, 1000), "landscape.png"));
+        await vm.IndexingTask;
+        var toolbar = Assert.IsType<ImageToolbarViewModel>(vm.Toolbar);
+
+        vm.RecordShownSize(1600, 1000);
+
+        Assert.False(toolbar.IsScaled);
+        Assert.Null(toolbar.ShownText);
+        Assert.Null(toolbar.ScaleText);
+    });
+
+    [Fact]
+    public Task APictureDecodedSmaller_IsScaledEvenAtActualSize() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin(Png(8192, 2048), "wide.png"));
+        await vm.IndexingTask;
+        vm.ShowsActualSize = true;
+
+        vm.RecordShownSize(vm.Picture!.PixelSize.Width, vm.Picture.PixelSize.Height);
+
+        Assert.Equal("Scaled to 50%", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).ScaleText);
+    });
+
+    [Fact]
+    public void BeforeItIsLaidOut_TheScaleIsUnknown()
+    {
+        using var vm = new ImageViewModel();
+        Assert.Null(vm.ShownScale);
+    }
 
     [Fact]
     public void TheActualSizeSwitch_IsTheToolbarsToo()

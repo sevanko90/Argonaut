@@ -41,6 +41,7 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
     private long length;
     private bool showsActualSize;
     private bool disposed;
+    private (int Width, int Height)? shownSize;
 
     /// <param name="actions">What the toolbar offers for the bytes - saving a copy, opening in
     /// another app; null offers neither.</param>
@@ -99,10 +100,37 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
         set => SetField(ref this.showsActualSize, value);
     }
 
+    /// <summary>
+    /// The size the picture is drawn at, in the image's own pixels - one to a device-independent
+    /// pixel, which is what Actual size shows - as the view last reported it; null before it has
+    /// been laid out. Smaller than <see cref="Header"/>'s when fitted to the window, or when the
+    /// picture was decoded scaled down.
+    /// </summary>
+    public (int Width, int Height)? ShownSize => this.shownSize;
+
+    /// <summary>The drawn width over the image's own, or null before both are known.</summary>
+    public double? ShownScale => (ShownSize, Header) is ({ } shown, { } full) ? (double)shown.Width / full.Width : null;
+
+    /// <summary>Whether what is drawn is not the image pixel for pixel.</summary>
+    public bool IsScaled => ShownScale is { } scale && Math.Abs(scale - 1) >= 0.005;
+
+    /// <summary>The view laid the picture out at <paramref name="width"/> by
+    /// <paramref name="height"/>. Only recorded, for the toolbar to say.</summary>
+    public void RecordShownSize(double width, double height)
+    {
+        (int, int)? size = Picture is null || width <= 0 || height <= 0 ? null : ((int)Math.Round(width), (int)Math.Round(height));
+        if (size == this.shownSize)
+            return;
+
+        this.shownSize = size;
+        OnPropertyChanged(nameof(ShownSize));
+        OnPropertyChanged(nameof(ShownScale));
+        OnPropertyChanged(nameof(IsScaled));
+    }
+
     public string StatusDetail => (Header, Picture, Problem) switch
     {
         (_, _, { }) => "Image",
-        ({ } full, { } shown, _) when IsDownscaled => $"Image · {full.FormatName} · {full.Width:N0} × {full.Height:N0}, shown at {shown.PixelSize.Width:N0} × {shown.PixelSize.Height:N0} · {ByteLengthText.Format(this.length)}",
         ({ } full, { }, _) => $"Image · {full.FormatName} · {full.Width:N0} × {full.Height:N0} · {ByteLengthText.Format(this.length)}",
         _ => "Image · decoding…",
     };

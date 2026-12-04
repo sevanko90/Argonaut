@@ -26,7 +26,8 @@
     <Border Background="{DynamicResource AppWindowBackgroundBrush}" ClipToBounds="True">
         <Grid>
             <ScrollViewer Classes.fit="{Binding !ShowsActualSize}" Classes.actual="{Binding ShowsActualSize}">
-                <Image Source="{Binding Picture}"
+                <Image x:Name="Shown"
+                       Source="{Binding Picture}"
                        Classes.fit="{Binding !ShowsActualSize}"
                        Classes.actual="{Binding ShowsActualSize}"
                        RenderOptions.BitmapInterpolationMode="HighQuality"

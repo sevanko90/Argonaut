@@ -19,7 +19,27 @@
                    FontSize="12"
                    Foreground="{DynamicResource AppMutedTextBrush}"
                    VerticalAlignment="Center"
-                   Margin="10,0" />
+                   Margin="10,0,0,0" />
+        <!-- Drawn at another size than its own: the size it is drawn at, and a tinted pill - as the
+             excerpt chip says "not the whole file", this says "not these pixels". -->
+        <TextBlock Text="{Binding ShownText}"
+                   IsVisible="{Binding IsScaled}"
+                   FontSize="12"
+                   Foreground="{DynamicResource AppMutedTextBrush}"
+                   VerticalAlignment="Center"
+                   Margin="6,0,0,0" />
+        <Border IsVisible="{Binding IsScaled}"
+                Background="{DynamicResource AppAccentSurfaceBrush}"
+                CornerRadius="9"
+                Padding="8,2"
+                Margin="8,0,0,0"
+                VerticalAlignment="Center">
+            <TextBlock Text="{Binding ScaleText}"
+                       FontSize="11"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource AppAccentBrush}" />
+        </Border>
+        <Border Width="10" />
         <Button Classes="tool" Click="OnSaveCopy" IsVisible="{Binding OffersActions}"
                 ToolTip.Tip="Save a copy of this image">
             <StackPanel Orientation="Horizontal" Spacing="6">

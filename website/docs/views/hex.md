@@ -1,7 +1,8 @@
 # Hex
 
-Binary files and responses - images, archives, databases, anything with NUL bytes near the start -
-open as a hex dump: offsets, the bytes, and their text. Any document can be switched to Hex from
+Binary files and responses - archives, databases, anything with NUL bytes near the start - open
+as a hex dump: offsets, the bytes, and their text. PNG, JPEG, GIF and WebP images open in the
+[image view](image.md), with their bytes a switch away here. Any document can be switched to Hex from
 the view switcher, and like every view it opens at once at any size.
 
 ## Moving and selecting

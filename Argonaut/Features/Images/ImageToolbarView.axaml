@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:images="clr-namespace:Argonaut.Features.Images"
+             xmlns:icons="clr-namespace:Argonaut.Ui.Icons"
+             x:Class="Argonaut.Features.Images.ImageToolbarView"
+             x:DataType="images:ImageToolbarViewModel">
+    <!-- What the image is, how large it is shown, and where its bytes can go. -->
+    <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+        <ToggleButton IsChecked="{Binding ShowsActualSize, Mode=TwoWay}"
+                      Classes="tool"
+                      ToolTip.Tip="Show the image at its actual size and scroll it, rather than fitted to the window">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:LucideIcon Data="{StaticResource Icon.Image}" />
+                <TextBlock Classes="toolvalue" Text="Actual size" />
+            </StackPanel>
+        </ToggleButton>
+        <TextBlock Text="{Binding Description}"
+                   IsVisible="{Binding HasDescription}"
+                   FontSize="12"
+                   Foreground="{DynamicResource AppMutedTextBrush}"
+                   VerticalAlignment="Center"
+                   Margin="10,0" />
+        <Button Classes="tool" Click="OnSaveCopy" IsVisible="{Binding OffersActions}"
+                ToolTip.Tip="Save a copy of this image">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:LucideIcon Data="{StaticResource Icon.Save}" />
+                <TextBlock Classes="toolvalue" Text="Save as…" />
+            </StackPanel>
+        </Button>
+        <Button Classes="tool" Click="OnOpenInDefaultApp" IsVisible="{Binding OffersActions}"
+                ToolTip.Tip="Open in the app your system uses for this kind of file">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:LucideIcon Data="{StaticResource Icon.OpenLink}" />
+                <TextBlock Classes="toolvalue" Text="Open in default app" />
+            </StackPanel>
+        </Button>
+    </StackPanel>
+</UserControl>

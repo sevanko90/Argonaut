@@ -1,0 +1,117 @@
+using System.Buffers.Binary;
+using Argonaut.Engine.Bytes;
+using Argonaut.Engine.Detection;
+using Argonaut.Engine.Images;
+using Argonaut.Features.Images;
+using Argonaut.Tests.Support;
+using Avalonia.Headless;
+
+namespace Argonaut.Tests.Features.Images;
+
+/// <summary>
+/// The image view's decode: the header read before it, the size it decodes at, the problems it
+/// shows instead of a picture, and a streamed image waited for. The headless platform draws with
+/// stubs, so these check what the decode decided, not the pixels.
+/// </summary>
+public sealed class ImageViewModelTests
+{
+    private static byte[] Png(int width, int height)
+    {
+        byte[] bytes = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 0, 0, 0, 0, 0, 8, 6, 0, 0, 0, 0, 0, 0, 0];
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(16), (uint)width);
+        BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(20), (uint)height);
+        return bytes;
+    }
+
+    private static Task Headless(Func<Task> test)
+        => HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ImageViewModelTests).Assembly).Dispatch(test, CancellationToken.None);
+
+    [Fact]
+    public void ItShowsImages_AndOnlyImages()
+    {
+        using var vm = new ImageViewModel();
+        Assert.True(vm.CanHandleFileType(FileTypeDetector.FileKind.Image));
+        Assert.False(vm.CanHandleFileType(FileTypeDetector.FileKind.Hex));
+        Assert.False(vm.FollowsContentFont);
+        Assert.Null(vm.CreateSearchNavigator());
+    }
+
+    [Fact]
+    public Task AnImage_IsDecoded_WithItsSizeInTheStatusAndToolbar() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin(Png(640, 480), "logo.png"));
+        await vm.IndexingTask;
+
+        Assert.Equal(new ImageHeader(ImageFormat.Png, 640, 480), vm.Header);
+        Assert.NotNull(vm.Picture);
+        Assert.Null(vm.Problem);
+        Assert.StartsWith("Image · PNG · 640 × 480 · ", vm.StatusDetail);
+        Assert.Equal("PNG image · 640 × 480", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).Description);
+    });
+
+    [Fact]
+    public Task AnImageLargerThanTheBound_IsDecodedScaledDown() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin(Png(8192, 2048), "wide.png"));
+        await vm.IndexingTask;
+
+        Assert.Equal(ImageViewModel.MaxDecodedSide, vm.Picture!.PixelSize.Width);
+        Assert.True(vm.IsDownscaled);
+        Assert.Contains("8,192 × 2,048, shown at 4,096 × ", vm.StatusDetail);
+    });
+
+    [Fact]
+    public Task BytesThatAreNotAnImage_ShowWhyInsteadOfAPicture() => Headless(async () =>
+    {
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new MemoryByteOrigin("""{"a":1}"""u8.ToArray(), "data.json"));
+        await vm.IndexingTask;
+
+        Assert.Null(vm.Picture);
+        Assert.Null(vm.Header);
+        Assert.Contains("hex view", vm.Problem);
+    });
+
+    [Fact]
+    public Task AStreamedImage_IsDecodedOnceItHasArrived() => Headless(async () =>
+    {
+        var arriving = new GrowingByteSource(Png(32, 16), initiallyAvailable: 8);
+        using var vm = new ImageViewModel();
+        await vm.LoadAsync(new GrowingByteOrigin(arriving, "logo.png"));
+        Assert.False(vm.IndexingTask.IsCompleted);
+        Assert.Equal("Image · decoding…", vm.StatusDetail);
+
+        arriving.Seal();
+        await vm.IndexingTask;
+
+        Assert.Equal(new ImageHeader(ImageFormat.Png, 32, 16), vm.Header);
+        Assert.NotNull(vm.Picture);
+    });
+
+    [Fact]
+    public Task ClosingWhileAStreamedImageArrives_StopsTheWait() => Headless(async () =>
+    {
+        var arriving = new GrowingByteSource(Png(32, 16), initiallyAvailable: 8);
+        var vm = new ImageViewModel();
+        await vm.LoadAsync(new GrowingByteOrigin(arriving, "logo.png"));
+
+        vm.Dispose();
+        await vm.IndexingTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Null(vm.Picture);
+    });
+
+    [Fact]
+    public void TheActualSizeSwitch_IsTheToolbarsToo()
+    {
+        using var vm = new ImageViewModel();
+        vm.LoadAsync(new MemoryByteOrigin(Png(4, 4), "dot.png"));
+        var toolbar = Assert.IsType<ImageToolbarViewModel>(vm.Toolbar);
+
+        toolbar.ShowsActualSize = true;
+
+        Assert.True(vm.ShowsActualSize);
+    }
+}

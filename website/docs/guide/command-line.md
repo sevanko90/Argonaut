@@ -41,7 +41,7 @@ commas or new lines, and `#` starts a comment. The view follows FILE as you edit
 
 ## Choosing the view
 
-`--view VIEW` opens the file in `json`, `ndjson`, `xml`, `csv`, `tsv` or `raw` (text) instead of
+`--view VIEW` opens the file in `json`, `ndjson`, `xml`, `csv`, `tsv`, `raw` (text), `hex` or `image` instead of
 the view Argonaut would choose.
 
 ## Examples

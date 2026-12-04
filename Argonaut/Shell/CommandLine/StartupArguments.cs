@@ -76,6 +76,7 @@ public sealed class StartupArguments
         ("tsv", FileTypeDetector.FileKind.Tsv),
         ("raw", FileTypeDetector.FileKind.Unidentified),
         ("hex", FileTypeDetector.FileKind.Hex),
+        ("image", FileTypeDetector.FileKind.Image),
     ];
 
     public static StartupArguments Parse(IReadOnlyList<string> args) => Parse(args, OperatingSystem.IsWindows());

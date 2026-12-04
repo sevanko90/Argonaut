@@ -11,6 +11,7 @@ using Argonaut.Engine.Transforms;
 using Argonaut.Features.Csv;
 using Argonaut.Features.Csv.Markdown;
 using Argonaut.Features.Hex;
+using Argonaut.Features.Images;
 using Argonaut.Features.Json;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Features.NdJson;
@@ -53,6 +54,7 @@ public sealed class DocumentViewCatalog
         (FileTypeDetector.FileKind.Tsv, "TSV"),
         (FileTypeDetector.FileKind.Unidentified, "Raw text"),
         (FileTypeDetector.FileKind.Hex, "Hex"),
+        (FileTypeDetector.FileKind.Image, "Image"),
     };
 
     private readonly IReadOnlyDictionary<FileTypeDetector.FileKind, int> kindToRegistration;
@@ -98,11 +100,12 @@ public sealed class DocumentViewCatalog
             (() => new CsvViewModel(lineNumbers, exportDestination), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
             (() => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
             (() => new HexViewModel(exportActions, hexView, structDefinitions, recentStructs), (vm, _, o, _) => ((HexViewModel)vm).LoadAsync(o)),
+            (() => new ImageViewModel(exportActions), (vm, _, o, _) => ((ImageViewModel)vm).LoadAsync(o)),
         ];
         kindToRegistration = BuildMap();
     }
 
-    /// <summary>All switchable views, in display order: JSON, NDJSON, XML, CSV, TSV, Raw text, Hex.</summary>
+    /// <summary>All switchable views, in display order: JSON, NDJSON, XML, CSV, TSV, Raw text, Hex, Image.</summary>
     public static IReadOnlyList<DocumentViewOption> Options { get; } =
         DisplayOrder.Select(e => new DocumentViewOption(e.Kind, e.DisplayName)).ToArray();
 

@@ -106,6 +106,34 @@ public sealed class BinaryContentTests : IDisposable
     }
 
     [Fact]
+    public void Detection_RoutesAnImageWhoseSizeItCanRead_ToTheImageView()
+    {
+        using var origin = new MemoryByteOrigin(SizedPng, "logo");
+        Assert.Equal(FileTypeDetector.FileKind.Image, FileTypeDetector.DetectFileType(origin));
+    }
+
+    [Fact]
+    public void Detection_LeavesAnImageMediaTypeOverOtherBytes_InTheHexView()
+    {
+        using var origin = Response("""{"a":1}"""u8.ToArray(), "image/png");
+        Assert.Equal(FileTypeDetector.FileKind.Hex, FileTypeDetector.DetectFileType(origin));
+    }
+
+    [Fact]
+    public void TheImageView_IsPlausibleOnlyForAnImage()
+    {
+        using var image = new MemoryByteOrigin(SizedPng, "logo");
+        using var text = new MemoryByteOrigin("""{"a":1}"""u8.ToArray(), "pasted");
+
+        Assert.True(FileTypeDetector.IsPlausibleFor(FileTypeDetector.FileKind.Image, image, out _));
+        Assert.False(FileTypeDetector.IsPlausibleFor(FileTypeDetector.FileKind.Image, text, out string reason));
+        Assert.Contains("PNG, JPEG, GIF or WebP", reason);
+    }
+
+    private static readonly byte[] SizedPng =
+        [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R', 0, 0, 0, 16, 0, 0, 0, 16, 8, 6, 0, 0, 0];
+
+    [Fact]
     public void ForcingTheHexView_IsAlwaysPlausible()
     {
         using var origin = new MemoryByteOrigin("""{"a":1}"""u8.ToArray(), "pasted");

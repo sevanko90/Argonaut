@@ -20,7 +20,7 @@ $AppName = "Argonaut"
 $Configuration = "Release"
 $RootDir = (Resolve-Path "$PSScriptRoot/..").Path
 $Project = Join-Path $RootDir "Argonaut/Argonaut.csproj"
-$PublishDir = Join-Path $RootDir "Argonaut/bin/$Configuration/net10.0/$Rid/publish"
+$PublishDir = Join-Path $RootDir "Argonaut/bin/$Configuration/net11.0/$Rid/publish"
 $DistDir = Join-Path $RootDir "dist"
 $VelopackOutDir = Join-Path $DistDir "velopack"
 

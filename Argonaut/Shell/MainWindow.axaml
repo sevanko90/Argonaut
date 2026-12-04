@@ -75,6 +75,11 @@
             </DataTemplate>
         </documents:FreshViewTemplate>
         <documents:FreshViewTemplate>
+            <DataTemplate DataType="csv:CsvToolbarViewModel">
+                <csv:CsvToolbarView />
+            </DataTemplate>
+        </documents:FreshViewTemplate>
+        <documents:FreshViewTemplate>
             <DataTemplate DataType="xmlview:XmlToolbarViewModel">
                 <xmlview:XmlToolbarView />
             </DataTemplate>

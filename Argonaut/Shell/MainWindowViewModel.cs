@@ -261,8 +261,12 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         var exportActions = exporter is not null && pickCopyDestination is not null && launcher is not null
             ? new DocumentExport(exporter, pickCopyDestination, launcher, log ?? NullDiagnosticLog.Instance)
             : null;
+        var exportDestination = pickCopyDestination is not null
+            ? new PickedFileExport(pickCopyDestination, log ?? NullDiagnosticLog.Instance)
+            : null;
         var views = documentLoader is null
-            ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions)
+            ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions,
+                exportDestination: exportDestination)
             : null;
         this.documentLoader = documentLoader ?? views!.LoadAsync;
         this.hostedDocumentLoader = hostedDocumentLoader ?? (views is null ? null : views.LoadHostedAsync);

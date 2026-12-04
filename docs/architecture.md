@@ -92,7 +92,7 @@ them). Keep this in sync when the ownership chain changes.
   The shell owns it while the input is a request and implements its `IRequestSender`: Send builds
   an `HttpRequestSpec` (GET or POST, the URL, a POST body from a hosted raw editor), downloads the
   response off the UI thread with `ResponseDownloader` over the injected `IHttpFetcher` (one
-  shared `HttpClient`; it decompresses gzip, deflate and Brotli itself so progress can count wire
+  shared `HttpClient`; it decompresses gzip, deflate, Brotli and Zstandard itself so progress can count wire
   bytes against `Content-Length`), and opens it as the document below, replacing the last; any
   other input closes the pane. The URL and its query arguments stay in step both ways through
   `UrlQuery`, which keeps each argument's text so an edit rewrites only what changed. A failed

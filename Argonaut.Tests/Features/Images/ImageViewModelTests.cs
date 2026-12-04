@@ -4,7 +4,7 @@ using Argonaut.Engine.Detection;
 using Argonaut.Engine.Images;
 using Argonaut.Features.Images;
 using Argonaut.Tests.Support;
-using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 
 namespace Argonaut.Tests.Features.Images;
 
@@ -23,17 +23,6 @@ public sealed class ImageViewModelTests
         return bytes;
     }
 
-    /// <summary>Runs <paramref name="test"/> on the headless UI thread to its end. Through the
-    /// overload taking a <c>Task&lt;T&gt;</c>, the one that waits for the whole body: given a plain
-    /// <c>Task</c>, <c>Dispatch</c> binds to its <c>Func&lt;TResult&gt;</c> overload and completes
-    /// at the body's first await, so an assertion after it never fails the test.</summary>
-    private static Task Headless(Func<Task> test)
-        => HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ImageViewModelTests).Assembly).Dispatch(async () =>
-        {
-            await test();
-            return true;
-        }, CancellationToken.None);
-
     [Fact]
     public void ItShowsImages_AndOnlyImages()
     {
@@ -44,8 +33,8 @@ public sealed class ImageViewModelTests
         Assert.Null(vm.CreateSearchNavigator());
     }
 
-    [Fact]
-    public Task AnImage_IsDecoded_WithItsSizeInTheStatusAndToolbar() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task AnImage_IsDecoded_WithItsSizeInTheStatusAndToolbar()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin(Png(640, 480), "logo.png"));
@@ -56,10 +45,10 @@ public sealed class ImageViewModelTests
         Assert.Null(vm.Problem);
         Assert.StartsWith("Image · PNG · 640 × 480 · ", vm.StatusDetail);
         Assert.Equal("PNG image · 640 × 480 px", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).Description);
-    });
+    }
 
-    [Fact]
-    public Task AnImageLargerThanTheBound_IsDecodedScaledDown() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task AnImageLargerThanTheBound_IsDecodedScaledDown()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin(Png(8192, 2048), "wide.png"));
@@ -68,10 +57,10 @@ public sealed class ImageViewModelTests
         Assert.Equal(ImageViewModel.MaxDecodedSide, vm.Picture!.PixelSize.Width);
         Assert.True(vm.IsDownscaled);
         Assert.StartsWith("Image · PNG · 8,192 × 2,048 · ", vm.StatusDetail);
-    });
+    }
 
-    [Fact]
-    public Task BytesThatAreNotAnImage_ShowWhyInsteadOfAPicture() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task BytesThatAreNotAnImage_ShowWhyInsteadOfAPicture()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin("""{"a":1}"""u8.ToArray(), "data.json"));
@@ -80,10 +69,10 @@ public sealed class ImageViewModelTests
         Assert.Null(vm.Picture);
         Assert.Null(vm.Header);
         Assert.Contains("hex view", vm.Problem);
-    });
+    }
 
-    [Fact]
-    public Task AStreamedImage_IsDecodedOnceItHasArrived() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task AStreamedImage_IsDecodedOnceItHasArrived()
     {
         var arriving = new GrowingByteSource(Png(32, 16), initiallyAvailable: 8);
         using var vm = new ImageViewModel();
@@ -96,10 +85,10 @@ public sealed class ImageViewModelTests
 
         Assert.Equal(new ImageHeader(ImageFormat.Png, 32, 16), vm.Header);
         Assert.NotNull(vm.Picture);
-    });
+    }
 
-    [Fact]
-    public Task ClosingWhileAStreamedImageArrives_StopsTheWait() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task ClosingWhileAStreamedImageArrives_StopsTheWait()
     {
         var arriving = new GrowingByteSource(Png(32, 16), initiallyAvailable: 8);
         var vm = new ImageViewModel();
@@ -110,10 +99,10 @@ public sealed class ImageViewModelTests
         Assert.True(arriving.Released);
         await vm.IndexingTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Null(vm.Picture);
-    });
+    }
 
-    [Fact]
-    public Task ClosingWhileDecoding_ReturnsOnlyOnceTheSourceIsLetGo() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task ClosingWhileDecoding_ReturnsOnlyOnceTheSourceIsLetGo()
     {
         // What Windows needs: a file still mapped by the decode can be neither saved over nor deleted.
         var whole = new GrowingByteSource(Png(32, 16));
@@ -130,10 +119,10 @@ public sealed class ImageViewModelTests
         vm.Dispose();
 
         Assert.True(whole.Released);
-    });
+    }
 
-    [Fact]
-    public Task APictureDrawnSmallerThanItself_IsBadgedAsScaled() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task APictureDrawnSmallerThanItself_IsBadgedAsScaled()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin(Png(1600, 1000), "landscape.png"));
@@ -145,10 +134,10 @@ public sealed class ImageViewModelTests
         Assert.True(toolbar.IsScaled);
         Assert.Equal("shown at 969 × 605 px", toolbar.ShownText);
         Assert.Equal("Scaled to 61%", toolbar.ScaleText);
-    });
+    }
 
-    [Fact]
-    public Task APictureDrawnAtItsOwnSize_IsNotBadged() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task APictureDrawnAtItsOwnSize_IsNotBadged()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin(Png(1600, 1000), "landscape.png"));
@@ -160,10 +149,10 @@ public sealed class ImageViewModelTests
         Assert.False(toolbar.IsScaled);
         Assert.Null(toolbar.ShownText);
         Assert.Null(toolbar.ScaleText);
-    });
+    }
 
-    [Fact]
-    public Task APictureDecodedSmaller_IsScaledEvenAtActualSize() => Headless(async () =>
+    [AvaloniaFact]
+    public async Task APictureDecodedSmaller_IsScaledEvenAtActualSize()
     {
         using var vm = new ImageViewModel();
         await vm.LoadAsync(new MemoryByteOrigin(Png(8192, 2048), "wide.png"));
@@ -173,7 +162,7 @@ public sealed class ImageViewModelTests
         vm.RecordShownSize(vm.Picture!.PixelSize.Width, vm.Picture.PixelSize.Height);
 
         Assert.Equal("Scaled to 50%", Assert.IsType<ImageToolbarViewModel>(vm.Toolbar).ScaleText);
-    });
+    }
 
     [Fact]
     public void BeforeItIsLaidOut_TheScaleIsUnknown()

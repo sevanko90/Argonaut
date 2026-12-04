@@ -23,8 +23,16 @@ public sealed class ImageViewModelTests
         return bytes;
     }
 
+    /// <summary>Runs <paramref name="test"/> on the headless UI thread to its end. Through the
+    /// overload taking a <c>Task&lt;T&gt;</c>, the one that waits for the whole body: given a plain
+    /// <c>Task</c>, <c>Dispatch</c> binds to its <c>Func&lt;TResult&gt;</c> overload and completes
+    /// at the body's first await, so an assertion after it never fails the test.</summary>
     private static Task Headless(Func<Task> test)
-        => HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ImageViewModelTests).Assembly).Dispatch(test, CancellationToken.None);
+        => HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ImageViewModelTests).Assembly).Dispatch(async () =>
+        {
+            await test();
+            return true;
+        }, CancellationToken.None);
 
     [Fact]
     public void ItShowsImages_AndOnlyImages()
@@ -84,7 +92,7 @@ public sealed class ImageViewModelTests
         Assert.Equal("Image · decoding…", vm.StatusDetail);
 
         arriving.Seal();
-        await vm.IndexingTask;
+        await vm.IndexingTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(new ImageHeader(ImageFormat.Png, 32, 16), vm.Header);
         Assert.NotNull(vm.Picture);
@@ -98,9 +106,30 @@ public sealed class ImageViewModelTests
         await vm.LoadAsync(new GrowingByteOrigin(arriving, "logo.png"));
 
         vm.Dispose();
-        await vm.IndexingTask.WaitAsync(TimeSpan.FromSeconds(5));
 
+        Assert.True(arriving.Released);
+        await vm.IndexingTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Null(vm.Picture);
+    });
+
+    [Fact]
+    public Task ClosingWhileDecoding_ReturnsOnlyOnceTheSourceIsLetGo() => Headless(async () =>
+    {
+        // What Windows needs: a file still mapped by the decode can be neither saved over nor deleted.
+        var whole = new GrowingByteSource(Png(32, 16));
+        whole.Seal();
+        whole.HoldReads();
+        var vm = new ImageViewModel();
+        await vm.LoadAsync(new GrowingByteOrigin(whole, "logo.png"));
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(100);
+            whole.LetReadsThrough();
+        });
+
+        vm.Dispose();
+
+        Assert.True(whole.Released);
     });
 
     [Fact]

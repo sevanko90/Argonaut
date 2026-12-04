@@ -12,7 +12,7 @@ namespace Argonaut.Tests.Support;
 /// loop that snapshots the length once still indexes a mapping or an array perfectly, and only
 /// silently under-indexes when the data was still arriving.
 /// </summary>
-internal sealed class GrowingByteSource : IByteSource
+internal sealed class GrowingByteSource : IByteSource, IDisposable
 {
     private readonly byte[] all;
     private readonly object gate = new();
@@ -20,6 +20,7 @@ internal sealed class GrowingByteSource : IByteSource
     private bool settled;
     private bool settleOnNextLengthRead;
     private bool wakeWaiterOnce;
+    private readonly ManualResetEventSlim readsLetThrough = new(initialState: true);
 
     public GrowingByteSource(byte[] all, long initiallyAvailable = 0)
     {
@@ -106,6 +107,12 @@ internal sealed class GrowingByteSource : IByteSource
         }
     }
 
+    /// <summary>Whether its owner has let it go (<c>Release</c>, which disposes a source that is
+    /// disposable) - for a test that the release came before something returned.</summary>
+    public bool Released { get; private set; }
+
+    public void Dispose() => Released = true;
+
     public void WaitForLength(long atLeast, CancellationToken cancellationToken)
     {
         lock (this.gate)
@@ -129,8 +136,15 @@ internal sealed class GrowingByteSource : IByteSource
         cancellationToken.ThrowIfCancellationRequested();
     }
 
+    /// <summary>Makes every read block until <see cref="LetReadsThrough"/> - so a test can hold a
+    /// reader in the middle of reading, where nothing it is told can stop it.</summary>
+    public void HoldReads() => this.readsLetThrough.Reset();
+
+    public void LetReadsThrough() => this.readsLetThrough.Set();
+
     public ReadOnlySpan<byte> GetContiguousSpan(long offset, int maxLength)
     {
+        this.readsLetThrough.Wait();
         long limit = AvailableLength;
         return offset < 0 || offset >= limit || maxLength <= 0
             ? ReadOnlySpan<byte>.Empty

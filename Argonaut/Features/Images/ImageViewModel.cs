@@ -35,6 +35,10 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
     private IByteOrigin? origin;
     private ImageToolbarViewModel? toolbar;
     private Task decoding = Task.CompletedTask;
+
+    // The background half of the decode, which holds the source: what Dispose joins. Never the
+    // whole of decoding, whose end resumes on the UI thread Dispose is running on.
+    private Task decodeWork = Task.CompletedTask;
     private Bitmap? picture;
     private ImageHeader? header;
     private string? problem;
@@ -156,7 +160,10 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
         Decoded result;
         try
         {
-            result = await Task.Run(() => Decode(source, stop), stop);
+            // No token for Task.Run itself: a decode never started would never release the source.
+            var work = Task.Run(() => Decode(source, stop));
+            this.decodeWork = work;
+            result = await work;
         }
         catch (OperationCanceledException)
         {
@@ -231,8 +238,12 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
 
     public bool CanHandleFileType(FileTypeDetector.FileKind fileType) => fileType == FileTypeDetector.FileKind.Image;
 
-    /// <summary>Stops a decode still waiting for a streamed document, and lets the picture go. A
-    /// decode already running finishes on its own and is dropped.</summary>
+    /// <summary>
+    /// Stops a decode still waiting for a streamed document, joins one already decoding - so the
+    /// file is no longer mapped once this returns, which Windows needs before it will replace or
+    /// delete it - and lets the picture go. A decode is bounded by
+    /// <see cref="MaxDecodedSide"/>, so the join is short.
+    /// </summary>
     public void Dispose()
     {
         if (this.disposed)
@@ -240,6 +251,15 @@ public sealed class ImageViewModel : ObservableObject, IDocumentViewModel
 
         this.disposed = true;
         this.stopping.Cancel();
+        try
+        {
+            this.decodeWork.Wait();
+        }
+        catch (AggregateException)
+        {
+            // Cancelled while waiting for a streamed document; the source is released either way.
+        }
+
         this.stopping.Dispose();
         Picture?.Dispose();
         this.picture = null;

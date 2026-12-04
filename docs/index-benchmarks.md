@@ -62,6 +62,7 @@ Index kept:
 
 | Run | Text | Csv | NdJson | JsonRecords | JsonTokenDense | JsonRecordsWithHashes | Xml |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-04 `a0292b6` .NET 11 | 2.4 MB | 258.2 KB | 258.2 KB | 401.6 KB | 401.6 KB | 404.0 KB | 1.0 MB |
 | 2026-10-31 `2e54969` segments sized in bytes | 2.4 MB | 257.7 KB | 257.9 KB | 401.4 KB | 401.3 KB | 404.5 KB | 1.0 MB |
 | 2026-10-28 `c335c87` XML view | 2.5 MB | 259.2 KB | 259.0 KB | 777.0 KB | 776.8 KB | 781.5 KB | 1.6 MB |
 | 2026-10-10 `2f5aaeb` UI spike check | 2.5 MB | 259.2 KB | 259.2 KB | 776.8 KB | 776.8 KB | 781.5 KB | - |
@@ -72,6 +73,7 @@ Speed:
 
 | Run | Text | Csv | NdJson | JsonRecords | JsonTokenDense | JsonRecordsWithHashes | Xml |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| 2026-12-04 `a0292b6` .NET 11 | 6,318 MiB/s | 8,815 MiB/s | 8,914 MiB/s | 634 MiB/s | 466 MiB/s | 509 MiB/s | 955 MiB/s |
 | 2026-10-31 `2e54969` segments sized in bytes | 6,254 MiB/s | 8,784 MiB/s | 9,095 MiB/s | 567 MiB/s | 442 MiB/s | 478 MiB/s | 902 MiB/s |
 | 2026-10-28 `c335c87` XML view | 6,302 MiB/s | 9,029 MiB/s | 9,126 MiB/s | 565 MiB/s | 433 MiB/s | 469 MiB/s | 908 MiB/s |
 | 2026-10-10 `2f5aaeb` UI spike check | 6,340 MiB/s | 9,086 MiB/s | 9,109 MiB/s | 563 MiB/s | 429 MiB/s | 472 MiB/s | - |
@@ -79,6 +81,61 @@ Speed:
 | 2026-09-26 `7b3e5e3` baseline | 5,701 MiB/s | 7,559 MiB/s | 7,771 MiB/s | 563 MiB/s | 435 MiB/s | 477 MiB/s | - |
 
 ## Runs
+
+### 2026-12-04 - .NET 11 (`a0292b6`)
+
+The same code retargeted from .NET 10 to .NET 11, nothing else changed. `main` (`ec2ce9f`) on
+.NET 10.0.15 ran back to back with it on the same machine, as the comparison.
+
+- Machine: Apple M5, 32 GB, 10 cores
+- Runtime: .NET 11.0.0, macOS 27.2.1, Workstation GC
+- 3 processes per document.
+
+**1 GiB:**
+
+| Document | Indexer | Items | Time | Speed | Speed range | Allocated | Alloc / byte | GCs (0/1/2) | Peak heap | Peak working set | Index kept | Left after release (1st / last) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Text | RawSegmentIndex (wrap 160) | 9,996,610 | 162 ms | 6,318 MiB/s | 6,305-6,332 | 2.4 MB | 0.0023 | 0/0/0 | 2.4 MB | 1.05 GB | 2.4 MB | 232 B / 464 B |
+| Csv | FileOffsetIndex | 6,414,338 | 116 ms | 8,815 MiB/s | 8,789-8,867 | 267.2 KB | 0.0003 | 0/0/0 | 297.2 KB | 1.05 GB | 258.2 KB | 232 B / 464 B |
+| NdJson | FileOffsetIndex | 6,262,785 | 115 ms | 8,914 MiB/s | 8,907-8,944 | 267.3 KB | 0.0003 | 0/0/0 | 297.2 KB | 1.05 GB | 258.2 KB | 232 B / 464 B |
+| JsonRecords | JsonSparseIndex | 16,370 | 1,616 ms | 634 MiB/s | 628-634 | 403.7 KB | 0.0004 | 0/0/0 | 438.0 KB | 1.06 GB | 401.6 KB | 232 B / 464 B |
+| JsonTokenDense | JsonSparseIndex | 16,384 | 2,200 ms | 466 MiB/s | 464-466 | 403.7 KB | 0.0004 | 0/0/0 | 438.0 KB | 1.06 GB | 401.6 KB | 232 B / 464 B |
+| JsonRecordsWithHashes | JsonSparseIndex + content hashes | 16,371 | 2,010 ms | 509 MiB/s | 504-510 | 408.1 KB | 0.0004 | 0/0/0 | 446.1 KB | 1.06 GB | 404.0 KB | 232 B / 464 B |
+| Xml | XmlSparseIndex | 16,302 | 1,073 ms | 955 MiB/s | 950-967 | 1.1 MB | 0.0010 | 0/0/0 | 1.1 MB | 1.06 GB | 1.0 MB | 232 B / 464 B |
+
+**1 MiB:**
+
+| Document | Indexer | Items | Time | Speed | Speed range | Allocated | Alloc / byte | GCs (0/1/2) | Peak heap | Peak working set | Index kept | Left after release (1st / last) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Text | RawSegmentIndex (wrap 160) | 9,816 | 0 ms | 2,094 MiB/s | 2,019-2,105 | 18.8 KB | 0.0183 | 0/0/0 | 48.5 KB | 50.3 MB | 17.7 KB | 232 B / 464 B |
+| Csv | FileOffsetIndex | 8,194 | 0 ms | 6,458 MiB/s | 5,909-6,607 | 18.9 KB | 0.0144 | 0/0/0 | 48.5 KB | 51.5 MB | 17.9 KB | 232 B / 464 B |
+| NdJson | FileOffsetIndex | 8,193 | 0 ms | 6,579 MiB/s | 6,330-6,690 | 18.9 KB | 0.0140 | 0/0/0 | 48.5 KB | 51.4 MB | 17.8 KB | 232 B / 464 B |
+| JsonRecords | JsonSparseIndex | 16 | 3 ms | 301 MiB/s | 301-302 | 30.7 KB | 0.0300 | 0/0/0 | 56.5 KB | 61.1 MB | 28.8 KB | 232 B / 464 B |
+| JsonTokenDense | JsonSparseIndex | 16 | 5 ms | 189 MiB/s | 188-190 | 30.7 KB | 0.0300 | 0/0/0 | 56.5 KB | 61.3 MB | 28.7 KB | 232 B / 464 B |
+| JsonRecordsWithHashes | JsonSparseIndex + content hashes | 17 | 5 ms | 219 MiB/s | 218-221 | 35.1 KB | 0.0343 | 0/0/0 | 64.6 KB | 62.3 MB | 31.1 KB | 232 B / 464 B |
+| Xml | XmlSparseIndex | 16 | 5 ms | 203 MiB/s | 203-204 | 101.5 KB | 0.0988 | 0/0/0 | 128.8 KB | 55.2 MB | 74.6 KB | 232 B / 464 B |
+
+**.NET 10.0.15 on `ec2ce9f`, the same hour, 1 GiB:**
+
+| Document | Indexer | Items | Time | Speed | Speed range | Allocated | Alloc / byte | GCs (0/1/2) | Peak heap | Peak working set | Index kept | Left after release (1st / last) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Text | RawSegmentIndex (wrap 160) | 9,996,610 | 167 ms | 6,147 MiB/s | 6,145-6,169 | 2.4 MB | 0.0023 | 0/0/0 | 2.4 MB | 1.05 GB | 2.4 MB | 232 B / 464 B |
+| Csv | FileOffsetIndex | 6,414,338 | 117 ms | 8,783 MiB/s | 8,774-8,810 | 267.3 KB | 0.0003 | 0/0/0 | 296.9 KB | 1.05 GB | 258.0 KB | 232 B / 464 B |
+| NdJson | FileOffsetIndex | 6,262,785 | 114 ms | 8,949 MiB/s | 8,928-8,965 | 267.3 KB | 0.0003 | 0/0/0 | 296.9 KB | 1.05 GB | 257.9 KB | 232 B / 464 B |
+| JsonRecords | JsonSparseIndex | 16,370 | 1,799 ms | 569 MiB/s | 568-570 | 403.7 KB | 0.0004 | 0/0/0 | 437.7 KB | 1.06 GB | 401.3 KB | 232 B / 464 B |
+| JsonTokenDense | JsonSparseIndex | 16,384 | 2,314 ms | 442 MiB/s | 434-443 | 403.4 KB | 0.0004 | 0/0/0 | 437.7 KB | 1.06 GB | 401.3 KB | 232 B / 464 B |
+| JsonRecordsWithHashes | JsonSparseIndex + content hashes | 16,371 | 2,136 ms | 479 MiB/s | 476-481 | 408.2 KB | 0.0004 | 0/0/0 | 437.7 KB | 1.06 GB | 403.7 KB | 232 B / 464 B |
+| Xml | XmlSparseIndex | 16,302 | 1,125 ms | 910 MiB/s | 904-920 | 1.1 MB | 0.0010 | 0/0/0 | 1.1 MB | 1.05 GB | 1.0 MB | 232 B / 464 B |
+
+- **JSON and XML index faster with no code change**: records 569 → 634 MiB/s (+11%), with
+  content hashes 479 → 509 (+6%), token-dense 442 → 466 (+5%), XML 910 → 955 (+5%), each
+  outside the other's speed range. Text 6,147 → 6,318 (+3%). CSV and NDJSON are unchanged.
+- **Allocation, index kept and what is left after release are unchanged** to within a few
+  hundred bytes.
+- **Baseline heap before indexing fell from about 96 KB to 34 KB**; the baseline working set
+  rose about 2 MB. Both are the runtime's own start-up, not the indexers.
+- At 1 MiB the differences sit inside the speed ranges, except XML (190 → 203 MiB/s) and JSON
+  with hashes (203 → 219).
 
 ### 2026-10-31 - segments sized in bytes (`2e54969`)
 

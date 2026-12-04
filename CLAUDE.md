@@ -257,19 +257,22 @@ many frames rendered - the headless compositor coalesces them depending on what 
 
 ## JSON-read types: settable properties, never `init`, when a file may leave fields out
 
-The source-generated `System.Text.Json` reader treats `init`-only properties like constructor
-parameters: it assigns **every** one, and a property missing from the file gets `null`/`false`/`0`
-- not the initialiser written on the property. The defaults in the class are silently ignored.
-Positional record parameters behave the same way.
+Whether an `init`-only property keeps its initialiser when the file leaves it out depends on the
+`System.Text.Json` version, not on the code. The .NET 10 source generator treated `init`-only
+properties like constructor parameters: it assigned **every** one, so a property missing from the
+file got `null`/`false`/`0`, not the initialiser written on the property. The .NET 11 generator
+keeps the initialiser. A rule that holds only on some runtimes is a trap for code that is copied,
+multi-targeted or moved back, so settable properties are the rule here regardless. Positional
+record parameters are constructor parameters on every version, and are filled the constructor way.
 
-Real bug: `Recipe`'s properties were `init`, and the Comma-separated list preset leaves out `open`
+Real bug, on .NET 10: `Recipe`'s properties were `init`, and the Comma-separated list preset leaves out `open`
 and `close`. They loaded as `null`, so applying the preset threw inside `Encoding.GetBytes`, the
 recipe dialog (which loads the first recipe) failed before its window appeared, and every file
 without `trimLines`/`skipBlankLines` had both quietly turned off. The presets that set every field
 worked, which hid it.
 
 - **A type read from a file someone may hand-edit, or that a later build may add fields to, uses
-  `{ get; set; }`.** The reader then constructs it with its initialisers and sets only what the
+  `{ get; set; }`.** Every reader then constructs it with its initialisers and sets only what the
   file has. A record keeps `with` and value equality either way.
 - **Test it with a sparse file**, not only a full one: `RecipeFolderStoreTests.ARecipeFileThatLeavesSettingsOut_GetsTheirDefaults`
   is the pattern - load `{ "separator": ", " }` and assert it equals `new Recipe { Separator = ", " }`.

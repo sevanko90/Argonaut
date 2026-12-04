@@ -383,7 +383,7 @@ public class FileOffsetIndexTests
     public async Task TheScan_HintsTheBytesAheadOfIt()
     {
         var source = new PrefetchRecordingSource(System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("{\"a\":1}\n", 1000))));
-        var index = FileOffsetIndex.StartIndexing(source);
+        var index = FileOffsetIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         Assert.Equal(0, source.Hints[0].Offset);

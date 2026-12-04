@@ -8,8 +8,10 @@ using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Tree;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -32,45 +34,33 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
 
     public void Dispose() => File.Delete(path);
 
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     /// <summary>Runs <paramref name="body"/> over <paramref name="content"/> loaded whole, or - with
     /// <paramref name="range"/> - over that byte range of it, the way NDJSON loads one line.</summary>
-    private Task WithView(string content, Func<JsonViewModel, TreeSurface, Task> body, ByteRange? range = null)
+    private async Task WithView(string content, Func<JsonViewModel, TreeSurface, Task> body, ByteRange? range = null)
     {
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonByteRangeNavigationTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
+        var window = new Window { Width = 900, Height = 500 };
+        try
         {
-            var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
-            var window = new Window { Width = 900, Height = 500 };
-            try
-            {
-                if (range is { } r)
-                    await vm.LoadAsync(path, r.Offset, r.Length);
-                else
-                    await vm.LoadAsync(path);
-                await vm.IndexingTask;
-                window.Content = new JsonView { DataContext = vm };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                await PumpAsync();
+            if (range is { } r)
+                await vm.LoadAsync(path, r.Offset, r.Length);
+            else
+                await vm.LoadAsync(path);
+            await vm.IndexingTask;
+            window.Content = new JsonView { DataContext = vm };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            await PumpAsync();
 
-                var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
-                await body(vm, surface);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
+            await body(vm, surface);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static async Task RevealAsync(JsonViewModel vm, ByteRange range)
@@ -87,7 +77,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
 
     private static int At(string fragment) => Json.IndexOf(fragment, StringComparison.Ordinal);
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("\"hi\"", "\"hi\"")] // a string keeps its quotes
     [InlineData("[1, 2]", "[1, 2]")] // a container runs bracket to bracket
     [InlineData("42", "42")]
@@ -100,7 +90,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
             Assert.Equal(expected, TextOf(vm.SelectedByteRange));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Reveal_OnAClosingBracket_SelectsTheContainerItCloses() => WithView(Json, async (vm, surface) =>
     {
         await RevealAsync(vm, ByteRange.At(At("]")));
@@ -109,7 +99,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
         Assert.Equal("[1, 2]", TextOf(vm.SelectedByteRange));
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Reveal_OnTheRootsClosingBrace_SelectsTheWholeDocument() => WithView(Json, async (vm, _) =>
     {
         await RevealAsync(vm, ByteRange.At(Json.Length - 1));
@@ -119,7 +109,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
 
     /// <summary>A property name belongs to the value it names, which is what the text view's
     /// caret on a key means.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task Reveal_OnAPropertyName_SelectsItsValue() => WithView(Json, async (vm, _) =>
     {
         await RevealAsync(vm, ByteRange.At(At("\"list\"") + 2));
@@ -129,7 +119,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
     });
 
     /// <summary>A switch there and back lands on the row it left from, for every row.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task SelectedRange_RevealedAgain_SelectsTheSameRow() => WithView(Json, async (vm, surface) =>
     {
         var rows = new List<TreeRow>();
@@ -150,7 +140,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
         }
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task NoSelection_HasNoRange() => WithView(Json, (vm, _) =>
     {
         Assert.Null(vm.SelectedByteRange);
@@ -159,7 +149,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
 
     /// <summary>An NDJSON line's tree reads its bytes from the line's start, but the range it
     /// reports and takes is in the file's offsets - the coordinate the text view shares.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task ALineOfALargerFile_SpeaksInFileOffsets()
     {
         string line = "{\"a\": [1, 2]}";
@@ -177,7 +167,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
         }, new ByteRange(lineStart, line.Length));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task ShowSelectionInText_AsksTheShellForTheNodesRange()
     {
         ByteRange? requested = null;
@@ -205,7 +195,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
     /// view to show - a view attached meanwhile (a switch back from the text view lays its view
     /// out at once) would otherwise seek past the index and land on the wrong row.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public async Task ARevealPastTheIndex_IsNotShownUntilTheIndexReachesIt()
     {
         var text = new StringBuilder("{\"features\":[\n");

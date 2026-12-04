@@ -13,6 +13,7 @@ using Argonaut.Ui.Find;
 using Argonaut.Ui.Progress;
 using Argonaut.Ui.ViewModels;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 
 namespace Argonaut.Tests.Shell;
@@ -90,76 +91,66 @@ public sealed class StatusProgressHandoffTests : IDisposable
         return path;
     }
 
-    [Fact]
-    public Task TrailingProgressPost_DoesNotOverwriteTheDocumentsFinalStatus()
+    [AvaloniaFact]
+    public async Task TrailingProgressPost_DoesNotOverwriteTheDocumentsFinalStatus()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(StatusProgressHandoffTests).Assembly);
-        return session.Dispatch(async () =>
+        string path = WriteJsonFile();
+        var document = new FakeDocument { FilePath = path, StatusDetail = "12,345 tokens indexed so far" };
+
+        IProgressReporter? reporter = null;
+        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
         {
-            string path = WriteJsonFile();
-            var document = new FakeDocument { FilePath = path, StatusDetail = "12,345 tokens indexed so far" };
+            reporter = r;
+            return Task.FromResult<IDocumentViewModel>(document);
+        });
 
-            IProgressReporter? reporter = null;
-            var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
-            {
-                reporter = r;
-                return Task.FromResult<IDocumentViewModel>(document);
-            });
+        await vm.OpenPathAsync(path);
+        Dispatcher.UIThread.RunJobs();
 
-            await vm.OpenPathAsync(path);
-            Dispatcher.UIThread.RunJobs();
+        // The scan's last progress update, posted while indexing was still running.
+        reporter!.Report("Indexing", 100, 100);
 
-            // The scan's last progress update, posted while indexing was still running.
-            reporter!.Report("Indexing", 100, 100);
+        // Indexing finishes and the document publishes its real total - exactly the window
+        // in which that already-queued post used to land on top of it.
+        document.StatusDetail = "12,345 tokens";
+        document.Indexing.SetResult();
+        await document.IndexingTask;
+        Dispatcher.UIThread.RunJobs();
 
-            // Indexing finishes and the document publishes its real total - exactly the window
-            // in which that already-queued post used to land on top of it.
-            document.StatusDetail = "12,345 tokens";
-            document.Indexing.SetResult();
-            await document.IndexingTask;
-            Dispatcher.UIThread.RunJobs();
-
-            Assert.Equal(DocumentStatusLine.Compose(path, "12,345 tokens"), vm.StatusText);
-            return true;
-        }, CancellationToken.None);
+        Assert.Equal(DocumentStatusLine.Compose(path, "12,345 tokens"), vm.StatusText);
     }
 
     /// <summary>Progress goes to the load's entry on the progress board, not the status line -
     /// which keeps the document's own text throughout.</summary>
-    [Fact]
-    public Task ProgressDuringALoad_GoesToTheProgressBoard()
+    [AvaloniaFact]
+    public async Task ProgressDuringALoad_GoesToTheProgressBoard()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(StatusProgressHandoffTests).Assembly);
-        return session.Dispatch(async () =>
+        string path = WriteJsonFile();
+        var document = new FakeDocument { FilePath = path, StatusDetail = "250 rows indexed so far" };
+        var board = new ProgressBoard(TimeProvider.System);
+
+        IProgressReporter? reporter = null;
+        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
         {
-            string path = WriteJsonFile();
-            var document = new FakeDocument { FilePath = path, StatusDetail = "250 rows indexed so far" };
-            var board = new ProgressBoard(TimeProvider.System);
+            reporter = r;
+            return Task.FromResult<IDocumentViewModel>(document);
+        }, progressBoard: board);
 
-            IProgressReporter? reporter = null;
-            var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
-            {
-                reporter = r;
-                return Task.FromResult<IDocumentViewModel>(document);
-            }, progressBoard: board);
+        await vm.OpenPathAsync(path);
+        reporter!.Report("Indexing", 45, 100);
+        Dispatcher.UIThread.RunJobs();
 
-            await vm.OpenPathAsync(path);
-            reporter!.Report("Indexing", 45, 100);
-            Dispatcher.UIThread.RunJobs();
+        var entry = Assert.IsType<ProgressEntry>(reporter);
+        Assert.Equal(45, entry.Percent);
+        Assert.Equal("Indexing doc.json", entry.Title);
+        Assert.True(entry.CanStop);
+        Assert.Equal(DocumentStatusLine.Compose(path, "250 rows indexed so far"), vm.StatusText);
 
-            var entry = Assert.IsType<ProgressEntry>(reporter);
-            Assert.Equal(45, entry.Percent);
-            Assert.Equal("Indexing doc.json", entry.Title);
-            Assert.True(entry.CanStop);
-            Assert.Equal(DocumentStatusLine.Compose(path, "250 rows indexed so far"), vm.StatusText);
-
-            // Indexing ending finishes the entry.
-            document.Indexing.SetResult();
-            await Task.Yield();
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(entry.IsFinished);
-            return true;
-        }, CancellationToken.None);
+        // Indexing ending finishes the entry.
+        document.Indexing.SetResult();
+        await Task.Yield();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(entry.IsFinished);
     }
 
     /// <summary>
@@ -167,59 +158,53 @@ public sealed class StatusProgressHandoffTests : IDisposable
     /// so the document reports it itself - otherwise a large file shows one stale "rows indexed
     /// so far" with no sign of progress until the total appears.
     /// </summary>
-    [Fact]
-    public Task WrapWidthChange_ReportsReindexProgress_ThenTheFinalTotal()
+    [AvaloniaFact]
+    public async Task WrapWidthChange_ReportsReindexProgress_ThenTheFinalTotal()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(StatusProgressHandoffTests).Assembly);
-        return session.Dispatch(async () =>
+        string path = Path.Combine(tempDir, "big.txt");
+        var line = new string('x', 99) + "\n";
+        File.WriteAllText(path, string.Concat(Enumerable.Repeat(line, 400_000))); // 40MB, several scan chunks
+
+        var board = new ProgressBoard(TimeProvider.System);
+        var vm = new Argonaut.Features.Raw.RawViewModel(new RawViewSettings(), board);
+        try
         {
-            string path = Path.Combine(tempDir, "big.txt");
-            var line = new string('x', 99) + "\n";
-            File.WriteAllText(path, string.Concat(Enumerable.Repeat(line, 400_000))); // 40MB, several scan chunks
+            await vm.LoadAsync(new FileByteOrigin(path));
+            await vm.IndexingTask;
 
-            var board = new ProgressBoard(TimeProvider.System);
-            var vm = new Argonaut.Features.Raw.RawViewModel(new RawViewSettings(), board);
-            try
+            var percents = new List<int>();
+            ProgressEntry? begun = null;
+            board.WorkStarted += (_, entry) => begun = entry;
+            vm.SetWrapWidth(vm.WrapWidth == 80 ? 160 : 80);
+
+            var reindex = begun!;
+            reindex.PropertyChanged += (_, e) =>
             {
-                await vm.LoadAsync(new FileByteOrigin(path));
-                await vm.IndexingTask;
+                if (e.PropertyName == nameof(ProgressEntry.Percent) && reindex.Percent is int p)
+                    percents.Add(p);
+            };
 
-                var percents = new List<int>();
-                ProgressEntry? begun = null;
-                board.WorkStarted += (_, entry) => begun = entry;
-                vm.SetWrapWidth(vm.WrapWidth == 80 ? 160 : 80);
-
-                var reindex = begun!;
-                reindex.PropertyChanged += (_, e) =>
-                {
-                    if (e.PropertyName == nameof(ProgressEntry.Percent) && reindex.Percent is int p)
-                        percents.Add(p);
-                };
-
-                while (!vm.IndexingTask.IsCompleted)
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    await Task.Delay(5);
-                }
-
-                try { await vm.IndexingTask; } catch { }
-                for (int i = 0; i < 5; i++)
-                {
-                    Dispatcher.UIThread.RunJobs();
-                    await Task.Delay(5);
-                }
-
-                Assert.Equal("Re-indexing big.txt", reindex.Title);
-                Assert.NotEmpty(percents);
-                Assert.True(reindex.IsFinished);
-                Assert.EndsWith("rows", vm.StatusDetail);
-            }
-            finally
+            while (!vm.IndexingTask.IsCompleted)
             {
-                vm.Dispose();
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(5);
             }
 
-            return true;
-        }, CancellationToken.None);
+            try { await vm.IndexingTask; } catch { }
+            for (int i = 0; i < 5; i++)
+            {
+                Dispatcher.UIThread.RunJobs();
+                await Task.Delay(5);
+            }
+
+            Assert.Equal("Re-indexing big.txt", reindex.Title);
+            Assert.NotEmpty(percents);
+            Assert.True(reindex.IsFinished);
+            Assert.EndsWith("rows", vm.StatusDetail);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
     }
 }

@@ -6,6 +6,7 @@ using Argonaut.Tests.Support;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
@@ -21,53 +22,48 @@ namespace Argonaut.Tests.Features.Raw;
 /// </summary>
 public sealed class RawToolbarTransformMenuTests
 {
-    [Fact]
-    public Task TheMenu_IsDisabledUntilEditing_ThenOpensWithTheEncodingsAndRecipes()
+    [AvaloniaFact]
+    public async Task TheMenu_IsDisabledUntilEditing_ThenOpensWithTheEncodingsAndRecipes()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawToolbarTransformMenuTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            var store = new InMemoryRecipeStore(("Comma-separated list", new Recipe { Separator = ", " }));
-            using var vm = new RawViewModel(new RawViewSettings(), recipes: store);
-            await vm.LoadAsync(new MemoryByteOrigin(Encoding.UTF8.GetBytes("a\nb\n"), "Pasted text"));
-            await vm.IndexingTask;
+        var store = new InMemoryRecipeStore(("Comma-separated list", new Recipe { Separator = ", " }));
+        using var vm = new RawViewModel(new RawViewSettings(), recipes: store);
+        await vm.LoadAsync(new MemoryByteOrigin(Encoding.UTF8.GetBytes("a\nb\n"), "Pasted text"));
+        await vm.IndexingTask;
 
-            var toolbar = new RawToolbarView { DataContext = vm.Toolbar };
-            var window = new Window { Content = toolbar };
-            window.Show();
+        var toolbar = new RawToolbarView { DataContext = vm.Toolbar };
+        var window = new Window { Content = toolbar };
+        window.Show();
 
-            var button = toolbar.FindControl<Button>("TransformButton")!;
-            Dispatcher.UIThread.RunJobs();
-            Assert.False(button.IsEnabled);
+        var button = toolbar.FindControl<Button>("TransformButton")!;
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(button.IsEnabled);
 
-            vm.SetEditing(true);
-            Dispatcher.UIThread.RunJobs();
-            Assert.True(button.IsEnabled);
+        vm.SetEditing(true);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(button.IsEnabled);
 
-            // Clicked, as the user does, rather than ShowAt: the flyout then opens through the
-            // button's own path.
-            var centre = button.TranslatePoint(new Avalonia.Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-            window.MouseDown(centre, Avalonia.Input.MouseButton.Left);
-            window.MouseUp(centre, Avalonia.Input.MouseButton.Left);
-            Dispatcher.UIThread.RunJobs();
-            var menu = toolbar.TransformMenu!;
-            Assert.True(menu.IsOpen);
+        // Clicked, as the user does, rather than ShowAt: the flyout then opens through the
+        // button's own path.
+        var centre = button.TranslatePoint(new Avalonia.Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(centre, Avalonia.Input.MouseButton.Left);
+        window.MouseUp(centre, Avalonia.Input.MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var menu = toolbar.TransformMenu!;
+        Assert.True(menu.IsOpen);
 
-            var headers = menu.Items.OfType<MenuItem>().Select(item => item.Header as string).ToList();
-            Assert.Contains("Encode", headers);
-            Assert.Contains("Decode", headers);
-            Assert.Contains("Comma-separated list", headers);
-            Assert.Contains("Edit recipes…", headers);
+        var headers = menu.Items.OfType<MenuItem>().Select(item => item.Header as string).ToList();
+        Assert.Contains("Encode", headers);
+        Assert.Contains("Decode", headers);
+        Assert.Contains("Comma-separated list", headers);
+        Assert.Contains("Edit recipes…", headers);
 
-            var presenter = menu.Items.OfType<MenuItem>().First().FindAncestorOfType<MenuFlyoutPresenter>();
-            Assert.NotNull(presenter);
-            Assert.True(presenter.Bounds.Width > 50, $"menu drawn {presenter.Bounds.Width} wide");
-            Assert.True(presenter.ItemCount >= 4, $"menu drawn with {presenter.ItemCount} items");
+        var presenter = menu.Items.OfType<MenuItem>().First().FindAncestorOfType<MenuFlyoutPresenter>();
+        Assert.NotNull(presenter);
+        Assert.True(presenter.Bounds.Width > 50, $"menu drawn {presenter.Bounds.Width} wide");
+        Assert.True(presenter.ItemCount >= 4, $"menu drawn with {presenter.ItemCount} items");
 
-            menu.Hide();
-            window.Close();
-            return true;
-        }, CancellationToken.None);
+        menu.Hide();
+        window.Close();
     }
 
     private static async Task<(RawViewModel Vm, RawToolbarView Toolbar, Window Window)> ShownAsync(string content)
@@ -103,47 +99,37 @@ public sealed class RawToolbarTransformMenuTests
         return Encoding.UTF8.GetString(bytes);
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("Comma-separated list", "a, b")]
     [InlineData("SQL IN list", "(\n  'a',\n  'b'\n)")]
-    public Task EachPreset_FromTheMenu_TransformsTheDocument(string preset, string expected)
+    public async Task EachPreset_FromTheMenu_TransformsTheDocument(string preset, string expected)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawToolbarTransformMenuTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            var (vm, toolbar, window) = await ShownAsync("a\nb\n");
-            using var _ = vm;
-            var menu = Open(toolbar, window);
+        var (vm, toolbar, window) = await ShownAsync("a\nb\n");
+        using var _ = vm;
+        var menu = Open(toolbar, window);
 
-            var item = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == preset);
-            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-            await WaitAsync(() => !vm.IsTransforming && DocumentText(vm) != "a\nb\n");
+        var item = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == preset);
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await WaitAsync(() => !vm.IsTransforming && DocumentText(vm) != "a\nb\n");
 
-            Assert.Equal(expected, DocumentText(vm));
-            window.Close();
-            return true;
-        }, CancellationToken.None);
+        Assert.Equal(expected, DocumentText(vm));
+        window.Close();
     }
 
-    [Fact]
-    public Task EditRecipes_OpensTheDialog()
+    [AvaloniaFact]
+    public async Task EditRecipes_OpensTheDialog()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawToolbarTransformMenuTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            var (vm, toolbar, window) = await ShownAsync("a\nb\n");
-            using var _ = vm;
-            var menu = Open(toolbar, window);
+        var (vm, toolbar, window) = await ShownAsync("a\nb\n");
+        using var _ = vm;
+        var menu = Open(toolbar, window);
 
-            var item = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Edit recipes…");
-            item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-            Dispatcher.UIThread.RunJobs();
+        var item = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Edit recipes…");
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
 
-            var dialog = Assert.Single(window.OwnedWindows.OfType<Argonaut.Features.Raw.Recipes.RecipeEditorDialog>());
-            dialog.Close();
-            window.Close();
-            return true;
-        }, CancellationToken.None);
+        var dialog = Assert.Single(window.OwnedWindows.OfType<Argonaut.Features.Raw.Recipes.RecipeEditorDialog>());
+        dialog.Close();
+        window.Close();
     }
 
     private static async Task WaitAsync(Func<bool> condition)

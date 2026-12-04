@@ -7,7 +7,6 @@ using Argonaut.Features.Xml.Indexing;
 using Argonaut.Features.Xml.Tree;
 using Argonaut.Ui.Hints;
 using Argonaut.Ui.Tree;
-using Xunit.Abstractions;
 
 namespace Argonaut.Tests.Benchmarks;
 

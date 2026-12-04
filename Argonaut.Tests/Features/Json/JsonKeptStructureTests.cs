@@ -156,7 +156,7 @@ public sealed class JsonKeptStructureTests : IDisposable
     public async Task Reopen_OverBytesOfAnotherLength_Throws()
     {
         byte[] json = Encoding.UTF8.GetBytes(Document(100));
-        var index = JsonSparseIndex.StartIndexing(new MemoryByteSource(json));
+        var index = JsonSparseIndex.StartIndexing(new MemoryByteSource(json), cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
         var kept = index.DetachStructure()!;
 

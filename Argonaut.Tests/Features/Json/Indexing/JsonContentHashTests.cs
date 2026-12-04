@@ -189,7 +189,7 @@ public class JsonContentHashTests
         try
         {
             using var file = new MMapFile(path);
-            var index = JsonSparseIndex.StartIndexing(file);
+            var index = JsonSparseIndex.StartIndexing(file, cancellationToken: TestContext.Current.CancellationToken);
             await index.IndexingTask;
 
             Assert.Null(index.ContentHashes);
@@ -208,7 +208,7 @@ public class JsonContentHashTests
         try
         {
             using var file = new MMapFile(path);
-            var index = JsonSparseIndex.StartIndexingWithContentHashes(file);
+            var index = JsonSparseIndex.StartIndexingWithContentHashes(file, cancellationToken: TestContext.Current.CancellationToken);
             await index.IndexingTask;
 
             index.ContentHashes!.Release();

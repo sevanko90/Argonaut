@@ -5,8 +5,10 @@ using Argonaut.Tests.Support;
 using Argonaut.Ui.Tree;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Xml;
 
@@ -22,41 +24,29 @@ public sealed class XmlViewTests : IDisposable
 
     public void Dispose() => File.Delete(path);
 
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private Task WithView(string xml, Func<Window, XmlViewModel, TreeSurface, Task> body)
+    private async Task WithView(string xml, Func<Window, XmlViewModel, TreeSurface, Task> body)
     {
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(xml));
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(XmlViewTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new XmlViewModel(new XmlViewSettings());
+        var window = new Window { Width = 900, Height = 500 };
+        try
         {
-            var vm = new XmlViewModel(new XmlViewSettings());
-            var window = new Window { Width = 900, Height = 500 };
-            try
-            {
-                await vm.LoadAsync(path);
-                await vm.IndexingTask;
-                window.Content = new XmlView { DataContext = vm };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                await PumpAsync();
+            await vm.LoadAsync(path);
+            await vm.IndexingTask;
+            window.Content = new XmlView { DataContext = vm };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            await PumpAsync();
 
-                var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
-                await body(window, vm, surface);
-            }
-            finally
-            {
-                window.Close();
-                vm.Dispose();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
+            await body(window, vm, surface);
+        }
+        finally
+        {
+            window.Close();
+            vm.Dispose();
+        }
     }
 
     private static string BigDocument()
@@ -67,7 +57,7 @@ public sealed class XmlViewTests : IDisposable
         return xml.Append("</root>\n").ToString();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task ALoadedDocumentDrawsItsFirstRows() => WithView(BigDocument(), (_, vm, surface) =>
     {
         Assert.Same(vm.Tree, surface.Document);
@@ -76,7 +66,7 @@ public sealed class XmlViewTests : IDisposable
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealSelectsTheRowAndFillsInItsXPath() => WithView(BigDocument(), async (_, vm, surface) =>
     {
         string xml = File.ReadAllText(path);
@@ -97,7 +87,7 @@ public sealed class XmlViewTests : IDisposable
         Assert.Equal(TreeRowShape.Open, surface.SelectedRow!.Value.Shape);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AMatchInAnAttributeRevealsItsElement() => WithView(BigDocument(), async (_, vm, surface) =>
     {
         string xml = File.ReadAllText(path);
@@ -110,7 +100,7 @@ public sealed class XmlViewTests : IDisposable
         Assert.IsType<TreeSearchNavigator>(vm.CreateSearchNavigator());
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ThePathBarSpeaksXPath() => WithView(BigDocument(), (window, _, _) =>
     {
         var bar = window.GetVisualDescendants().OfType<TreePathBar>().Single();
@@ -121,7 +111,7 @@ public sealed class XmlViewTests : IDisposable
         return Task.CompletedTask;
     });
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>café</a>", true)]
     [InlineData("<?xml version='1.0' encoding='windows-1252'?><a/>", true)]
     [InlineData("<?xml version=\"1.0\" encoding=\"UTF-8\"?><a/>", false)]

@@ -4,9 +4,11 @@ using Argonaut.Features.Raw.Highlighting;
 using Argonaut.Tests.Support;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw.Highlighting;
 
@@ -40,61 +42,51 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
         return path;
     }
 
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private static Dictionary<RawTextStyle, IBrush> AllBrushes()
         => Enum.GetValues<RawTextStyle>().ToDictionary(style => style, _ => (IBrush)Brushes.Red);
 
-    private Task WithView(string content, int wrapWidth, Func<RawViewModel, RawTextSurface, Task> body, bool colour = true)
+    private async Task WithView(string content, int wrapWidth, Func<RawViewModel, RawTextSurface, Task> body, bool colour = true)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawTextSurfaceColouringTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new RawViewModel(new RawViewSettings());
+        Window? window = null;
+        try
         {
-            var vm = new RawViewModel(new RawViewSettings());
-            Window? window = null;
-            try
+            await vm.LoadAsync(WriteFile(content));
+            await vm.IndexingTask;
+            vm.SetWrapWidth(wrapWidth);
+            await vm.IndexingTask;
+
+            var view = new RawView { DataContext = vm };
+            window = new Window { Width = 900, Height = 600, Content = view };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+
+            var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
+            if (colour)
             {
-                await vm.LoadAsync(WriteFile(content));
-                await vm.IndexingTask;
-                vm.SetWrapWidth(wrapWidth);
-                await vm.IndexingTask;
-
-                var view = new RawView { DataContext = vm };
-                window = new Window { Width = 900, Height = 600, Content = view };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-
-                var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
-                if (colour)
-                {
-                    surface.StyleBrushes = AllBrushes();
-                    surface.Lexer = Json;
-                }
-                else
-                {
-                    // The view chooses a lexer from the file's name; this is the surface with none.
-                    surface.Lexer = null;
-                }
-
-                await body(vm, surface);
-                return true;
+                surface.StyleBrushes = AllBrushes();
+                surface.Lexer = Json;
             }
-            finally
+            else
             {
-                window?.Close();
-                vm.Dispose();
+                // The view chooses a lexer from the file's name; this is the surface with none.
+                surface.Lexer = null;
             }
-        }, CancellationToken.None);
+
+            await body(vm, surface);
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            vm.Dispose();
+        }
     }
 
     private static string TextOf(RawViewModel vm, int rowIndex) => ((RawVisibleRow)vm.Rows[rowIndex]!).Text;
 
-    [Fact]
+    [AvaloniaFact]
     public Task ShortDocument_RowsCarryTheLexersSpans()
         => WithView("{\"a\": 1}\n[true, null]\n", 80, (vm, surface) =>
         {
@@ -110,7 +102,7 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             return Task.CompletedTask;
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WrappedRowStartingInsideAString_StartsString()
         => WithView("[\"" + new string('x', 500) + "\", 1]\n", 80, (vm, surface) =>
         {
@@ -123,7 +115,7 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             return Task.CompletedTask;
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task LineStartBeyondTheLookback_LeavesTheRestOfTheLinePlain_AndTheNextLineIsColouredAgain()
         => WithView("\"" + new string('x', 80 * 20) + "\"\n{\"k\": 1}\n", 80, (vm, surface) =>
         {
@@ -139,7 +131,7 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             return Task.CompletedTask;
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Editing_RecoloursTheFollowingRowsOfTheLine()
         => WithView("[\"" + new string('a', 300) + "\", 1]\n", 80, async (vm, surface) =>
         {
@@ -162,7 +154,7 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             Assert.Equal(new RawStyledSpan(0, TextOf(vm, 1).Length, RawTextStyle.String), surface.StyledSpansFor(1)[0]);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WithNoLexer_NothingIsColoured()
         => WithView("{\"a\": 1}\n", 80, (vm, surface) =>
         {
@@ -174,7 +166,7 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             return Task.CompletedTask;
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WithNoLexerFromTheStart_RowsStillLayOut()
         => WithView("{\"a\": 1}\n", 80, async (vm, surface) =>
         {
@@ -185,22 +177,17 @@ public sealed class RawTextSurfaceColouringTests : IDisposable
             Assert.Equal(vm.RowCount, surface.RealizedRowCount);
         }, colour: false);
 
-    [Fact]
+    [AvaloniaFact]
     public Task SectionHeaders_AreTheOneBoldStyle()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawTextSurfaceColouringTests).Assembly);
-        return session.Dispatch(() =>
+        var surface = new RawTextSurface { StyleBrushes = AllBrushes() };
+        var typeface = new Typeface("Inter");
+
+        foreach (var style in Enum.GetValues<RawTextStyle>())
         {
-            var surface = new RawTextSurface { StyleBrushes = AllBrushes() };
-            var typeface = new Typeface("Inter");
-
-            foreach (var style in Enum.GetValues<RawTextStyle>())
-            {
-                var weight = surface.PropertiesFor(style, typeface, 13, Brushes.Black).Typeface.Weight;
-                Assert.Equal(style == RawTextStyle.Section ? FontWeight.Bold : FontWeight.Normal, weight);
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var weight = surface.PropertiesFor(style, typeface, 13, Brushes.Black).Typeface.Weight;
+            Assert.Equal(style == RawTextStyle.Section ? FontWeight.Bold : FontWeight.Normal, weight);
+        }
+        return Task.CompletedTask;
     }
 }

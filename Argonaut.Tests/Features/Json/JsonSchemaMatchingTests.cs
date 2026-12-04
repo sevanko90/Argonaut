@@ -4,6 +4,7 @@ using Argonaut.Features.Json;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Tests.Support;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 
 namespace Argonaut.Tests.Features.Json;
@@ -73,31 +74,25 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         }
     }
 
-    private Task WithView(string content, Func<JsonViewModel, SchemaBindings, Task> body,
+    private async Task WithView(string content, Func<JsonViewModel, SchemaBindings, Task> body,
         SchemaBindings? bindings = null, JsonViewSettings? settings = null)
     {
         File.WriteAllBytes(documentPath, Encoding.UTF8.GetBytes(content));
         bindings ??= new SchemaBindings();
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonSchemaMatchingTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new JsonViewModel(settings ?? new JsonViewSettings(), bindings, catalog, schemaMatcher: new CachedSchemaMatcher());
+        try
         {
-            var vm = new JsonViewModel(settings ?? new JsonViewSettings(), bindings, catalog, schemaMatcher: new CachedSchemaMatcher());
-            try
-            {
-                await vm.LoadAsync(documentPath);
-                await vm.IndexingTask;
-                await body(vm, bindings);
-            }
-            finally
-            {
-                vm.Dispose();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            await vm.LoadAsync(documentPath);
+            await vm.IndexingTask;
+            await body(vm, bindings);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task AFittingSchema_IsBoundAtOpen_AndNotRemembered() => WithView(Document(Order), async (vm, bindings) =>
     {
         await UntilAsync(() => vm.SchemaSettings.Document is not null);
@@ -107,7 +102,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.Empty(bindings.Entries);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheSchemaList_IsRankedByFit() => WithView(Document(Order), async (vm, _) =>
     {
         await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
@@ -115,7 +110,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.Equal([orderSchema], vm.SchemaSettings.Fits.Select(f => f.Entry.FilePath));
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARememberedBinding_Wins()
     {
         var bindings = new SchemaBindings();
@@ -131,7 +126,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         }, bindings);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task NoSchemaChosenLastTime_IsNotOverriddenByAMatch()
     {
         var bindings = new SchemaBindings();
@@ -147,7 +142,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         }, bindings);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task ClearingAMatch_RemembersNoSchema() => WithView(Document(Order), async (vm, bindings) =>
     {
         await UntilAsync(() => vm.SchemaSettings.Document is not null);
@@ -157,7 +152,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.True(SchemaBindings.ChoseNoSchema(bindings.Entries, new FileLocator(documentPath).Identity));
     });
 
-    [Fact]
+    [AvaloniaFact]
     public async Task AChosenSchema_IsRemembered_ForTheSameDocumentNextTime()
     {
         var bindings = new SchemaBindings();
@@ -178,7 +173,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         }, bindings);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task WithTheOptionOff_NothingIsBound_ButTheListIsStillRanked() => WithView(Document(Order), async (vm, _) =>
     {
         await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
@@ -188,7 +183,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.NotEmpty(vm.SchemaSettings.Fits);
     }, settings: new JsonViewSettings { OpenMatchedSchemas = false });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AnArrayDocument_IsNotMatched() => WithView("[" + Document(Order) + "]", async (vm, _) =>
     {
         await SettleAsync();
@@ -197,7 +192,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.Empty(vm.SchemaSettings.Fits);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ADocumentFittingNothing_BindsNothing() => WithView(Document(["a", "b", "c"]), async (vm, _) =>
     {
         await SettleAsync();
@@ -206,33 +201,27 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         Assert.Empty(vm.SchemaSettings.Fits);
     });
 
-    [Fact]
-    public Task AnNdJsonFile_IsMatchedByItsFirstLine()
+    [AvaloniaFact]
+    public async Task AnNdJsonFile_IsMatchedByItsFirstLine()
     {
         string ndjsonPath = Path.Combine(root, "document.ndjson");
         File.WriteAllText(ndjsonPath, Document(Order) + "\n" + Document(["something", "else"]) + "\n");
         var bindings = new SchemaBindings();
 
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonSchemaMatchingTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new Argonaut.Features.NdJson.NdJsonViewModel(new JsonViewSettings(), bindings, catalog, schemaMatcher: new CachedSchemaMatcher());
+        try
         {
-            var vm = new Argonaut.Features.NdJson.NdJsonViewModel(new JsonViewSettings(), bindings, catalog, schemaMatcher: new CachedSchemaMatcher());
-            try
-            {
-                await vm.LoadAsync(ndjsonPath);
-                await vm.IndexingTask;
-                await UntilAsync(() => vm.SchemaSettings.Document is not null);
+            await vm.LoadAsync(ndjsonPath);
+            await vm.IndexingTask;
+            await UntilAsync(() => vm.SchemaSettings.Document is not null);
 
-                Assert.Equal(orderSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
-                Assert.True(vm.SchemaSettings.IsMatched);
-                Assert.Empty(bindings.Entries);
-            }
-            finally
-            {
-                vm.Dispose();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            Assert.Equal(orderSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
+            Assert.True(vm.SchemaSettings.IsMatched);
+            Assert.Empty(bindings.Entries);
+        }
+        finally
+        {
+            vm.Dispose();
+        }
     }
 }

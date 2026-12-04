@@ -248,8 +248,8 @@ public sealed class HexViewModelTests
         var hex = new HexViewModel();
         await hex.LoadAsync(origin);
 
-        var closing = Task.Run(hex.Dispose);
-        Assert.Same(closing, await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(5))));
+        var closing = Task.Run(hex.Dispose, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Same(closing, await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken)));
         Assert.Equal(0, hex.Length);
     }
 }

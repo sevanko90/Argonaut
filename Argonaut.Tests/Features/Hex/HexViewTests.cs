@@ -4,6 +4,7 @@ using Argonaut.Features.Hex.Structs;
 using Argonaut.Tests.Support;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -15,78 +16,66 @@ namespace Argonaut.Tests.Features.Hex;
 /// dispatch body returns true and the test returns the dispatch task.</summary>
 public sealed class HexViewTests
 {
-    [Fact]
-    public Task OpeningADocument_FocusesTheDump_NotTheChrome()
+    [AvaloniaFact]
+    public async Task OpeningADocument_FocusesTheDump_NotTheChrome()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(HexViewTests).Assembly);
-        return session.Dispatch(async () =>
+        using var origin = new MemoryByteOrigin(Enumerable.Range(0, 256).Select(i => (byte)i).ToArray(), "bytes");
+        using var hex = new HexViewModel();
+        await hex.LoadAsync(origin);
+
+        // Something focusable ahead of the view, as the title bar's close button is.
+        var chrome = new Button { Content = "x" };
+        var view = new HexView { DataContext = hex };
+        var window = new Window { Width = 800, Height = 400, Content = new DockPanel { Children = { chrome, view } } };
+        DockPanel.SetDock(chrome, Dock.Top);
+        try
         {
-            using var origin = new MemoryByteOrigin(Enumerable.Range(0, 256).Select(i => (byte)i).ToArray(), "bytes");
-            using var hex = new HexViewModel();
-            await hex.LoadAsync(origin);
+            window.Show();
+            await Task.Delay(30);
+            Dispatcher.UIThread.RunJobs();
 
-            // Something focusable ahead of the view, as the title bar's close button is.
-            var chrome = new Button { Content = "x" };
-            var view = new HexView { DataContext = hex };
-            var window = new Window { Width = 800, Height = 400, Content = new DockPanel { Children = { chrome, view } } };
-            DockPanel.SetDock(chrome, Dock.Top);
-            try
-            {
-                window.Show();
-                await Task.Delay(30);
-                Dispatcher.UIThread.RunJobs();
-
-                var surface = view.GetVisualDescendants().OfType<HexSurface>().Single();
-                Assert.True(surface.IsFocused);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var surface = view.GetVisualDescendants().OfType<HexSurface>().Single();
+            Assert.True(surface.IsFocused);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static readonly RawInputModifiers Command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     /// <summary>A shown hex view over 5000 counting bytes, inside a window whose own bubbling
     /// Ctrl/Cmd+L handler stands in for the shell's new request.</summary>
-    private static Task WithView(Func<Window, HexView, HexViewModel, Func<int>, Task> body)
+    private static async Task WithView(Func<Window, HexView, HexViewModel, Func<int>, Task> body)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(HexViewTests).Assembly);
-        return session.Dispatch(async () =>
+        using var origin = new MemoryByteOrigin(Enumerable.Range(0, 5000).Select(i => (byte)i).ToArray(), "bytes");
+        using var hex = new HexViewModel();
+        await hex.LoadAsync(origin);
+
+        var view = new HexView { DataContext = hex };
+        var window = new Window { Width = 800, Height = 400, Content = view };
+        int newRequests = 0;
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
-            using var origin = new MemoryByteOrigin(Enumerable.Range(0, 5000).Select(i => (byte)i).ToArray(), "bytes");
-            using var hex = new HexViewModel();
-            await hex.LoadAsync(origin);
+            if (e.Key == Key.L)
+                newRequests++;
+        }, RoutingStrategies.Bubble);
 
-            var view = new HexView { DataContext = hex };
-            var window = new Window { Width = 800, Height = 400, Content = view };
-            int newRequests = 0;
-            window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-            {
-                if (e.Key == Key.L)
-                    newRequests++;
-            }, RoutingStrategies.Bubble);
-
-            try
-            {
-                window.Show();
-                await Task.Delay(30);
-                Dispatcher.UIThread.RunJobs();
-                await body(window, view, hex, () => newRequests);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+        try
+        {
+            window.Show();
+            await Task.Delay(30);
+            Dispatcher.UIThread.RunJobs();
+            await body(window, view, hex, () => newRequests);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheStructTab_DrawsTheTree_AndACaretMoveKeepsIt_ReadingFromTheNewPlace() => WithView((window, view, hex, _) =>
     {
         hex.Structs.DefinitionText = "struct Pair { uint8_t a; uint8_t b; };";
@@ -118,7 +107,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheDump_OutlinesTheStruct_AndATreeRowSelectsItsBytes() => WithView((window, view, hex, _) =>
     {
         hex.Structs.DefinitionText = "struct Run { uint8_t head; uint8_t body[20]; };";
@@ -150,7 +139,7 @@ public sealed class HexViewTests
 
     /// <summary>A right-click inside the struct, with nothing selected, leaves the caret and the
     /// struct where they are and offers the struct: its bytes, and it as JSON.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task ARightClickOnTheStruct_KeepsItInPlace_AndOffersItAsJson() => WithView((window, view, hex, _) =>
     {
         hex.Structs.DefinitionText = "struct Run { uint8_t head; uint8_t body[20]; };";
@@ -175,7 +164,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheStructPicker_ShowsTheDeclaredStructs_AndPickingOneShowsIt() => WithView((window, view, hex, _) =>
     {
         hex.Structs.DefinitionText = "struct In { char c; }; struct Out { In inner; int x; };";
@@ -198,7 +187,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheOpenMenu_ListsSavedAndRecent_AndDeletingIsASubmenu() => WithView((_, _, _, _) =>
     {
         var store = new StructDefinitionFolderStore(Path.Combine(Path.GetTempPath(), "ArgonautTestFiles", Guid.NewGuid().ToString("N")));
@@ -220,7 +209,7 @@ public sealed class HexViewTests
     private static List<MenuItem> DrawnMenuItems(HexView view)
         => TopLevel.GetTopLevel(view)!.GetVisualDescendants().OfType<MenuItem>().ToList();
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheTabShown_IsRemembered() => WithView((_, _, hex, _) =>
     {
         hex.ShowsStructuresTab = true;
@@ -244,7 +233,7 @@ public sealed class HexViewTests
         window.UpdateLayout();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task AWideWindow_KeepsTheDumpAtItsDrawnWidth_AndTheSidePanelTakesTheRest() => WithView((window, view, _, _) =>
     {
         Relayout(window, 2000);
@@ -257,7 +246,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ANarrowWindow_KeepsTheSidePanelsMinimum_AndTheDumpGivesUpTheRoom() => WithView((window, view, _, _) =>
     {
         Relayout(window, 2000);
@@ -269,7 +258,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task CommandL_OpensTheGoToEntry_AtTheCaret_AndTheWindowNeverSeesIt() => WithView((window, view, hex, newRequests) =>
     {
         hex.Cursor.Place(0x4D2);
@@ -284,7 +273,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Enter_GoesThere_AndGivesFocusBackToTheDump() => WithView((window, view, hex, _) =>
     {
         window.KeyPress(Key.L, Command, PhysicalKey.L, string.Empty);
@@ -299,7 +288,7 @@ public sealed class HexViewTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AnEntryThatIsNoOffset_StaysOpen_AndEscapeLetsItGo() => WithView((window, view, hex, _) =>
     {
         window.KeyPress(Key.L, Command, PhysicalKey.L, string.Empty);
@@ -320,27 +309,22 @@ public sealed class HexViewTests
 
     /// <summary>The shell's new request bubbles, relying on a focused text box - the find bar's,
     /// the request pane's - leaving Ctrl/Cmd+L unhandled.</summary>
-    [Fact]
-    public Task AFocusedTextBox_LetsCommandLThrough_ToTheWindow()
+    [AvaloniaFact]
+    public async Task AFocusedTextBox_LetsCommandLThrough_ToTheWindow()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(HexViewTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            var box = new TextBox();
-            var window = new Window { Content = box };
-            int reached = 0;
-            window.AddHandler(InputElement.KeyDownEvent, (_, e) => reached += e.Key == Key.L ? 1 : 0, RoutingStrategies.Bubble);
-            window.Show();
-            await Task.Delay(30);
-            Dispatcher.UIThread.RunJobs();
-            box.Focus();
-            Dispatcher.UIThread.RunJobs();
+        var box = new TextBox();
+        var window = new Window { Content = box };
+        int reached = 0;
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) => reached += e.Key == Key.L ? 1 : 0, RoutingStrategies.Bubble);
+        window.Show();
+        await Task.Delay(30);
+        Dispatcher.UIThread.RunJobs();
+        box.Focus();
+        Dispatcher.UIThread.RunJobs();
 
-            window.KeyPress(Key.L, Command, PhysicalKey.L, string.Empty);
-            Dispatcher.UIThread.RunJobs();
-            Assert.Equal(1, reached);
-            window.Close();
-            return true;
-        }, CancellationToken.None);
+        window.KeyPress(Key.L, Command, PhysicalKey.L, string.Empty);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, reached);
+        window.Close();
     }
 }

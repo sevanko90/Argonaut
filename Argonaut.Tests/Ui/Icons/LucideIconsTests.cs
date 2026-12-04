@@ -4,6 +4,7 @@ using Argonaut.Ui.Icons;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Media;
 
@@ -16,63 +17,54 @@ namespace Argonaut.Tests.Ui.Icons;
 /// </summary>
 public sealed partial class LucideIconsTests
 {
-    [Fact]
+    [AvaloniaFact]
     public Task EveryIcon_IsAGeometryOnTheLucideGrid()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(LucideIconsTests).Assembly);
-        return session.Dispatch(() =>
-        {
-            var icons = LoadIcons();
-            Assert.NotEmpty(icons);
+        var icons = LoadIcons();
+        Assert.NotEmpty(icons);
 
-            foreach (var (key, resource) in icons)
-            {
-                var geometry = Assert.IsAssignableFrom<Geometry>(resource);
-                var bounds = geometry.Bounds;
-                // Either way, not both: a single stroke ("minus") is flat but still draws.
-                Assert.True(bounds.Width > 0 || bounds.Height > 0, $"{key} is empty");
-                Assert.True(bounds.X >= -0.01 && bounds.Y >= -0.01 && bounds.Right <= 24.01 && bounds.Bottom <= 24.01,
-                    $"{key} spills off the 24x24 grid: {bounds}");
-            }
-        }, CancellationToken.None);
+        foreach (var (key, resource) in icons)
+        {
+            var geometry = Assert.IsAssignableFrom<Geometry>(resource);
+            var bounds = geometry.Bounds;
+            // Either way, not both: a single stroke ("minus") is flat but still draws.
+            Assert.True(bounds.Width > 0 || bounds.Height > 0, $"{key} is empty");
+            Assert.True(bounds.X >= -0.01 && bounds.Y >= -0.01 && bounds.Right <= 24.01 && bounds.Bottom <= 24.01,
+                $"{key} spills off the 24x24 grid: {bounds}");
+        }
+        return Task.CompletedTask;
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task EveryIconTheMarkupNames_Exists()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(LucideIconsTests).Assembly);
-        return session.Dispatch(() =>
+        var icons = LoadIcons();
+        var sources = Directory.EnumerateFiles(AppSourceRoot(), "*.*", SearchOption.AllDirectories)
+            .Where(path => path.EndsWith(".axaml") || path.EndsWith(".cs"))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
+
+        int references = 0;
+        foreach (string path in sources)
         {
-            var icons = LoadIcons();
-            var sources = Directory.EnumerateFiles(AppSourceRoot(), "*.*", SearchOption.AllDirectories)
-                .Where(path => path.EndsWith(".axaml") || path.EndsWith(".cs"))
-                .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}"));
-
-            int references = 0;
-            foreach (string path in sources)
+            foreach (Match match in IconKey().Matches(File.ReadAllText(path)))
             {
-                foreach (Match match in IconKey().Matches(File.ReadAllText(path)))
-                {
-                    references++;
-                    Assert.True(icons.ContainsKey(match.Groups[1].Value),
-                        $"{Path.GetFileName(path)} names {match.Groups[1].Value}, which LucideIcons.axaml does not define");
-                }
+                references++;
+                Assert.True(icons.ContainsKey(match.Groups[1].Value),
+                    $"{Path.GetFileName(path)} names {match.Groups[1].Value}, which LucideIcons.axaml does not define");
             }
+        }
 
-            Assert.True(references > 0);
-        }, CancellationToken.None);
+        Assert.True(references > 0);
+        return Task.CompletedTask;
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task Icon_MeasuresToItsSize()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(LucideIconsTests).Assembly);
-        return session.Dispatch(() =>
-        {
-            var icon = new LucideIcon { Size = 13 };
-            icon.Measure(Size.Infinity);
-            Assert.Equal(new Size(13, 13), icon.DesiredSize);
-        }, CancellationToken.None);
+        var icon = new LucideIcon { Size = 13 };
+        icon.Measure(Size.Infinity);
+        Assert.Equal(new Size(13, 13), icon.DesiredSize);
+        return Task.CompletedTask;
     }
 
     private static Dictionary<string, object?> LoadIcons()

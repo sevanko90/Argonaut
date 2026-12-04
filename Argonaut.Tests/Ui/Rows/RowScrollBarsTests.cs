@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Rows;
 
@@ -72,46 +74,34 @@ public sealed class RowScrollBarsTests
 
     private sealed record Harness(FakeSurface Surface, ScrollBar Vertical, ScrollBar Pan, RowScrollBars Bars);
 
-    private static async Task PumpAsync()
+    private static async Task With(Func<Harness, Task> body)
     {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static Task With(Func<Harness, Task> body)
-    {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RowScrollBarsTests).Assembly);
-        return session.Dispatch(async () =>
+        var surface = new FakeSurface();
+        var vertical = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Vertical };
+        var pan = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Horizontal };
+        var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(vertical, 1);
+        Grid.SetRow(pan, 1);
+        grid.Children.Add(surface);
+        grid.Children.Add(vertical);
+        grid.Children.Add(pan);
+        var window = new Window { Width = 600, Height = 440, Content = grid };
+        using var bars = new RowScrollBars(surface, vertical, pan);
+        try
         {
-            var surface = new FakeSurface();
-            var vertical = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Vertical };
-            var pan = new ScrollBar { Orientation = Avalonia.Layout.Orientation.Horizontal };
-            var grid = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-            Grid.SetColumn(vertical, 1);
-            Grid.SetRow(pan, 1);
-            grid.Children.Add(surface);
-            grid.Children.Add(vertical);
-            grid.Children.Add(pan);
-            var window = new Window { Width = 600, Height = 440, Content = grid };
-            using var bars = new RowScrollBars(surface, vertical, pan);
-            try
-            {
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                bars.Refresh();
-                await body(new Harness(surface, vertical, pan, bars));
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            bars.Refresh();
+            await body(new Harness(surface, vertical, pan, bars));
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheBarIsTheDocumentAsFractionsAndFollowsTheSurface() => With(h =>
     {
         Assert.True(h.Vertical.IsVisible);
@@ -124,7 +114,7 @@ public sealed class RowScrollBarsTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ABarIsHiddenWhenAScreenShowsEverything() => With(h =>
     {
         h.Surface.Rows = 3;
@@ -134,7 +124,7 @@ public sealed class RowScrollBarsTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AHeldThumbIsNotMovedByTheViewItMoves() => With(h =>
     {
         h.Bars.OnVerticalScroll(ScrollEventType.ThumbTrack, 0.4);
@@ -150,7 +140,7 @@ public sealed class RowScrollBarsTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheBottomOfTheTrackIsTheEnd() => With(h =>
     {
         h.Bars.OnVerticalScroll(ScrollEventType.ThumbTrack, h.Vertical.Maximum);
@@ -162,7 +152,7 @@ public sealed class RowScrollBarsTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ArrowsMoveARowAndTheTrackAPage() => With(h =>
     {
         double page = h.Surface.Bounds.Height - RowSurface.RowHeight;
@@ -176,7 +166,7 @@ public sealed class RowScrollBarsTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ThePanBarIsSizedFromTheWidestRowAndClampsWhatTheSurfaceAsks() => With(async h =>
     {
         Assert.False(h.Pan.IsVisible);

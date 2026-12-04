@@ -159,7 +159,7 @@ public sealed class RawViewModelTests : IDisposable
 
             var session = SearchSession.Start(LoadFromPath.ScanTargetFor(vm.FilePath), matcher);
 
-            matcher.Entered.Wait(); // the scan is now provably mid-chunk
+            matcher.Entered.Wait(TestContext.Current.CancellationToken); // the scan is now provably mid-chunk
 
             vm.SetWrapWidth(80); // must re-index without cancelling the search above
             await vm.IndexingTask;

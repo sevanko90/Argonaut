@@ -41,7 +41,7 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes(string.Join('\n', Enumerable.Range(0, 40).Select(i => $"{{\"n\":{i}}}")) + "\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: 12);
 
-        var index = FileOffsetIndex.StartIndexing(source);
+        var index = FileOffsetIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
         await DripAsync(source, payload.Length / 8, 8);
         await index.IndexingTask;
 
@@ -49,7 +49,7 @@ public class GrowingSourceIndexingTests
         Assert.True(source.Waits > 0, "the scan never actually waited for more bytes");
 
         // Same spans a fully-present source produces.
-        var settled = FileOffsetIndex.StartIndexing(new MemoryByteSource(payload));
+        var settled = FileOffsetIndex.StartIndexing(new MemoryByteSource(payload), cancellationToken: TestContext.Current.CancellationToken);
         await settled.IndexingTask;
         Assert.Equal(settled.LineCount, index.LineCount);
         for (int i = 0; i < settled.LineCount; i++)
@@ -62,8 +62,8 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes("one\ntwo\nthree\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: 4);
 
-        var index = FileOffsetIndex.StartIndexing(source);
-        await Task.Delay(Settle);
+        var index = FileOffsetIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
+        await Task.Delay(Settle, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(index.IndexingTask.IsCompleted);
         Assert.False(index.AllItemsPublished);
@@ -81,8 +81,8 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes("a\nb");
         var source = new GrowingByteSource(payload, initiallyAvailable: payload.Length);
 
-        var index = FileOffsetIndex.StartIndexing(source);
-        await Task.Delay(Settle);
+        var index = FileOffsetIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
+        await Task.Delay(Settle, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(1, index.LineCount);
 
         source.Seal();
@@ -101,11 +101,11 @@ public class GrowingSourceIndexingTests
             "{\"items\":[" + string.Join(',', Enumerable.Range(0, 60).Select(i => $"{{\"id\":{i},\"name\":\"row {i}\"}}")) + "]}");
         var source = new GrowingByteSource(payload, initiallyAvailable: 5);
 
-        var index = JsonSparseIndex.StartIndexing(source, promotionBytes: 16, checkpointBytes: 8);
+        var index = JsonSparseIndex.StartIndexing(source, promotionBytes: 16, checkpointBytes: 8, cancellationToken: TestContext.Current.CancellationToken);
         await DripAsync(source, payload.Length / 10, 10);
         await index.IndexingTask;
 
-        var settled = JsonSparseIndex.StartIndexing(new MemoryByteSource(payload), promotionBytes: 16, checkpointBytes: 8);
+        var settled = JsonSparseIndex.StartIndexing(new MemoryByteSource(payload), promotionBytes: 16, checkpointBytes: 8, cancellationToken: TestContext.Current.CancellationToken);
         await settled.IndexingTask;
 
         Assert.Null(index.Failure);
@@ -127,8 +127,8 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes("{\"value\":123456789}");
         var source = new GrowingByteSource(payload, initiallyAvailable: 13);
 
-        var index = JsonSparseIndex.StartIndexing(source);
-        await Task.Delay(Settle);
+        var index = JsonSparseIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
+        await Task.Delay(Settle, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(index.IndexingTask.IsCompleted);
 
         source.Seal();
@@ -148,7 +148,7 @@ public class GrowingSourceIndexingTests
         // byte 6" rather than a race between the seal and the first window.
         source.SealWhereItIs();
 
-        var index = JsonSparseIndex.StartIndexing(source);
+        var index = JsonSparseIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
         try
         {
             await index.IndexingTask;
@@ -170,11 +170,11 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes(string.Join('\n', Enumerable.Range(0, 50).Select(i => new string('x', 10 + (i % 37)))) + "\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: 3);
 
-        var index = RawSegmentIndex.StartIndexing(source, wrapWidth: 16);
+        var index = RawSegmentIndex.StartIndexing(source, wrapWidth: 16, cancellationToken: TestContext.Current.CancellationToken);
         await DripAsync(source, payload.Length / 12, 12);
         await index.IndexingTask;
 
-        var settled = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), wrapWidth: 16);
+        var settled = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), wrapWidth: 16, cancellationToken: TestContext.Current.CancellationToken);
         await settled.IndexingTask;
 
         Assert.True(source.Waits > 0, "the scan never actually waited for more bytes");
@@ -192,14 +192,14 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes(new string('x', 20) + "\n" + new string('y', 5) + "\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: 12);
 
-        var index = RawSegmentIndex.StartIndexing(source, wrapWidth: 16);
-        await Task.Delay(Settle);
+        var index = RawSegmentIndex.StartIndexing(source, wrapWidth: 16, cancellationToken: TestContext.Current.CancellationToken);
+        await Task.Delay(Settle, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(0, index.RowCount);
 
         source.Seal();
         await index.IndexingTask;
 
-        var settled = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), wrapWidth: 16);
+        var settled = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), wrapWidth: 16, cancellationToken: TestContext.Current.CancellationToken);
         await settled.IndexingTask;
 
         Assert.Equal(settled.RowCount, index.RowCount);
@@ -217,7 +217,7 @@ public class GrowingSourceIndexingTests
         using var stopping = new CancellationTokenSource();
 
         var index = FileOffsetIndex.StartIndexing(source, cancellationToken: stopping.Token);
-        await Task.Delay(Settle);
+        await Task.Delay(Settle, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(index.IndexingTask.IsCompleted);
 
         stopping.Cancel();
@@ -225,7 +225,7 @@ public class GrowingSourceIndexingTests
         // The join is what IndexedSourceSession.Dispose does before releasing the source, so a
         // scan parked in WaitForLength must come back promptly or closing a streamed document
         // would hang the UI thread.
-        var stopped = await Task.WhenAny(index.IndexingTask, Task.Delay(TimeSpan.FromSeconds(5)));
+        var stopped = await Task.WhenAny(index.IndexingTask, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Same(index.IndexingTask, stopped);
     }
 
@@ -250,7 +250,7 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes(string.Join('\n', Enumerable.Range(0, 40).Select(i => $"line {i}")) + "\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: payload.Length / 2);
 
-        var index = FileOffsetIndex.StartIndexing(source);
+        var index = FileOffsetIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
         SettleWhileTheScanReadsTheLength(source);
         await index.IndexingTask;
 
@@ -263,11 +263,11 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes(string.Join('\n', Enumerable.Range(0, 400).Select(i => $"line {i}")) + "\n");
         var source = new GrowingByteSource(payload, initiallyAvailable: payload.Length / 2);
 
-        var index = RawSegmentIndex.StartIndexing(source, 80);
+        var index = RawSegmentIndex.StartIndexing(source, 80, cancellationToken: TestContext.Current.CancellationToken);
         SettleWhileTheScanReadsTheLength(source);
         await index.IndexingTask;
 
-        var whole = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), 80);
+        var whole = RawSegmentIndex.StartIndexing(new MemoryByteSource(payload), 80, cancellationToken: TestContext.Current.CancellationToken);
         await whole.IndexingTask;
         Assert.Equal(whole.RowCount, index.RowCount);
     }
@@ -278,11 +278,11 @@ public class GrowingSourceIndexingTests
         byte[] payload = Encoding.UTF8.GetBytes("[" + string.Join(",\n", Enumerable.Range(0, 4000).Select(i => $"{{\"id\":{i * 1001}}}")) + "]");
         var source = new GrowingByteSource(payload, initiallyAvailable: payload.Length / 2);
 
-        var index = JsonSparseIndex.StartIndexing(source, promotionBytes: 256, checkpointBytes: 64);
+        var index = JsonSparseIndex.StartIndexing(source, promotionBytes: 256, checkpointBytes: 64, cancellationToken: TestContext.Current.CancellationToken);
         SettleWhileTheScanReadsTheLength(source);
         await index.IndexingTask;
 
-        var whole = JsonSparseIndex.StartIndexing(new MemoryByteSource(payload), promotionBytes: 256, checkpointBytes: 64);
+        var whole = JsonSparseIndex.StartIndexing(new MemoryByteSource(payload), promotionBytes: 256, checkpointBytes: 64, cancellationToken: TestContext.Current.CancellationToken);
         await whole.IndexingTask;
         Assert.Null(index.Failure);
         Assert.True(index.Structure.IsComplete);

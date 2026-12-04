@@ -118,6 +118,7 @@ public sealed class HttpClientFetcherTests
     [InlineData("gzip")]
     [InlineData("deflate")]
     [InlineData("br")]
+    [InlineData("zstd")]
     public async Task ACompressedResponse_IsWrittenDecompressed_WithProgressInCompressedBytes(string encoding)
     {
         string json = string.Concat(Enumerable.Repeat("""{"productType":["0"],"current_SALES_gte":1000}""", 50));
@@ -139,7 +140,7 @@ public sealed class HttpClientFetcherTests
 
         await new HttpClientFetcher(new HttpClient(handler)).FetchAsync(Request(HttpRequestMethod.Get), new MemoryStream(), (_, _) => { }, CancellationToken.None);
 
-        Assert.Equal(["gzip", "deflate", "br"], handler.Sent!.Headers.AcceptEncoding.Select(e => e.Value));
+        Assert.Equal(["gzip", "deflate", "br", "zstd"], handler.Sent!.Headers.AcceptEncoding.Select(e => e.Value));
     }
 
     private static byte[] Compress(byte[] plain, string encoding)
@@ -149,7 +150,8 @@ public sealed class HttpClientFetcherTests
         {
             "gzip" => new System.IO.Compression.GZipStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true),
             "deflate" => new System.IO.Compression.ZLibStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true),
-            _ => new System.IO.Compression.BrotliStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true),
+            "br" => new System.IO.Compression.BrotliStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true),
+            _ => new System.IO.Compression.ZstandardStream(packed, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true),
         })
         {
             compressor.Write(plain);

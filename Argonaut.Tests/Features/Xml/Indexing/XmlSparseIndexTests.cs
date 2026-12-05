@@ -77,7 +77,7 @@ public class XmlSparseIndexTests
         Assert.Equal(whole, Snapshot(Build(new SplitByteSource(xml, 4096))));
 
         var growing = new GrowingByteSource(xml, initiallyAvailable: 100);
-        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
         for (long revealed = 100; revealed < xml.Length; revealed += 331)
         {
             growing.Reveal(revealed);
@@ -98,10 +98,10 @@ public class XmlSparseIndexTests
         // the data ends as a truncated document's would be.
         byte[] xml = Encoding.UTF8.GetBytes("<root>" + string.Concat(Enumerable.Range(0, 200).Select(i => $"<item n=\"{i}\">{i}</item>")) + "</root>");
         var growing = new GrowingByteSource(xml, initiallyAvailable: xml.Length - 7);
-        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
 
         while (index.Structure.ScannedTo < xml.Length - 7 - 64)
-            await Task.Delay(1);
+            await Task.Delay(1, cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(index.Structure.IsComplete);
         Assert.True(index.Structure.GetContainer(0).IsOpen);
         Assert.Null(index.Failure);
@@ -119,7 +119,7 @@ public class XmlSparseIndexTests
         // The shape of a CityGML gml:posList: one element of text a thousand times the promotion size.
         string coordinates = string.Join(' ', Enumerable.Range(0, 40_000).Select(i => $"{i}.5"));
         byte[] xml = Encoding.UTF8.GetBytes($"<root>\n  <a>x</a>\n  <posList srsDimension=\"3\">{coordinates}</posList>\n  <b/>\n</root>");
-        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), promotionBytes: 256, checkpointBytes: 64);
+        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), promotionBytes: 256, checkpointBytes: 64, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         Assert.Equal(1, index.Structure.ContainerCount);
@@ -178,7 +178,7 @@ public class XmlSparseIndexTests
     [InlineData("<!DOCTYPE a [\n<!ENTITY x 'y'>\n", 1, 1, new[] { "DOCTYPE" })]
     public void AMalformedDocumentFailsWithWhereAndWhy(string text, long line, long column, string[] phrases)
     {
-        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(Encoding.UTF8.GetBytes(text)), promotionBytes: 1, checkpointBytes: 1);
+        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(Encoding.UTF8.GetBytes(text)), promotionBytes: 1, checkpointBytes: 1, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.ThrowsAny<Exception>(() => index.IndexingTask.GetAwaiter().GetResult());
         Assert.True(index.AllItemsPublished);
@@ -207,7 +207,7 @@ public class XmlSparseIndexTests
         for (int i = 0; i < 4000; i++)
             text.Append(i == 100 ? "<item><broken></item>" : $"<item id=\"{i}\"><v>{i}</v></item>");
         byte[] xml = Encoding.UTF8.GetBytes(text.Append("</root>").ToString());
-        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.ThrowsAny<Exception>(() => index.IndexingTask.GetAwaiter().GetResult());
         Assert.Contains("</item>", index.Failure!.Message);
@@ -221,7 +221,7 @@ public class XmlSparseIndexTests
     {
         // The shape of a download cut short: a large root missing its close tag.
         byte[] xml = Encoding.UTF8.GetBytes("<root>\n" + string.Concat(Enumerable.Range(0, 3000).Select(i => $"  <item id=\"{i}\"/>\n")));
-        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.ThrowsAny<Exception>(() => index.IndexingTask.GetAwaiter().GetResult());
         Assert.NotNull(index.Failure);
@@ -309,7 +309,7 @@ public class XmlSparseIndexTests
     {
         byte[] xml = Encoding.UTF8.GetBytes("<root>" + string.Concat(Enumerable.Range(0, 500).Select(i => $"<item>{i}</item>")) + "</root>");
         var growing = new GrowingByteSource(xml, initiallyAvailable: xml.Length / 2);
-        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(growing, Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
         SpinWait.SpinUntil(() => index.Structure.ContainerCount > 0 && index.Structure.CheckpointCount > 5, TimeSpan.FromSeconds(5));
 
         Assert.False(index.SiblingCounts.TryGetTotal(0, KeyOf("item"), out _));
@@ -352,7 +352,7 @@ public class XmlSparseIndexTests
         var kept = first.DetachStructure();
         Assert.NotNull(kept);
 
-        var reopened = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), kept);
+        var reopened = XmlSparseIndex.StartIndexing(new MemoryByteSource(xml), kept, cancellationToken: TestContext.Current.CancellationToken);
         await reopened.IndexingTask;
 
         Assert.True(reopened.AllItemsPublished);
@@ -365,7 +365,7 @@ public class XmlSparseIndexTests
     [Fact]
     public void AFailedScanKeepsNoStructure()
     {
-        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource("<a><b></a>"u8.ToArray()), promotionBytes: 1, checkpointBytes: 1);
+        var index = XmlSparseIndex.StartIndexing(new MemoryByteSource("<a><b></a>"u8.ToArray()), promotionBytes: 1, checkpointBytes: 1, cancellationToken: TestContext.Current.CancellationToken);
         Assert.ThrowsAny<Exception>(() => index.IndexingTask.GetAwaiter().GetResult());
 
         Assert.Null(index.DetachStructure());
@@ -375,7 +375,7 @@ public class XmlSparseIndexTests
     public async Task TheScan_HintsTheBytesAheadOfIt()
     {
         var source = new PrefetchRecordingSource(Encoding.UTF8.GetBytes("<root>" + string.Concat(Enumerable.Repeat("<a>1</a>", 1000)) + "</root>"));
-        var index = XmlSparseIndex.StartIndexing(source, Promotion, Checkpoint);
+        var index = XmlSparseIndex.StartIndexing(source, Promotion, Checkpoint, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         Assert.Equal(0, source.Hints[0].Offset);

@@ -41,7 +41,8 @@ public class DocumentViewCatalogTests
         Assert.Contains(FileTypeDetector.FileKind.Xml, kinds);
         Assert.Contains(FileTypeDetector.FileKind.Unidentified, kinds);
         Assert.Contains(FileTypeDetector.FileKind.Hex, kinds);
-        Assert.Equal(7, kinds.Count);
+        Assert.Contains(FileTypeDetector.FileKind.Image, kinds);
+        Assert.Equal(8, kinds.Count);
     }
 
     [Fact]
@@ -56,11 +57,12 @@ public class DocumentViewCatalogTests
         Assert.Equal("Raw text", byKind[FileTypeDetector.FileKind.Unidentified]);
         Assert.Equal("XML", byKind[FileTypeDetector.FileKind.Xml]);
         Assert.Equal("Hex", byKind[FileTypeDetector.FileKind.Hex]);
+        Assert.Equal("Image", byKind[FileTypeDetector.FileKind.Image]);
     }
 
     [Fact]
     public void Options_ListTheTreesFirst()
-        => Assert.Equal(["JSON", "NDJSON", "XML", "CSV", "TSV", "Raw text", "Hex"], DocumentViewCatalog.Options.Select(o => o.DisplayName).ToList());
+        => Assert.Equal(["JSON", "NDJSON", "XML", "CSV", "TSV", "Raw text", "Hex", "Image"], DocumentViewCatalog.Options.Select(o => o.DisplayName).ToList());
 
     [Theory]
     [InlineData(FileTypeDetector.FileKind.Json, typeof(JsonViewModel))]
@@ -70,6 +72,7 @@ public class DocumentViewCatalogTests
     [InlineData(FileTypeDetector.FileKind.Unidentified, typeof(RawViewModel))]
     [InlineData(FileTypeDetector.FileKind.Xml, typeof(XmlViewModel))]
     [InlineData(FileTypeDetector.FileKind.Hex, typeof(HexViewModel))]
+    [InlineData(FileTypeDetector.FileKind.Image, typeof(Argonaut.Features.Images.ImageViewModel))]
     public async Task LoadAsync_ResolvesToTheViewModelThatClaimsTheKind(FileTypeDetector.FileKind kind, Type expectedType)
     {
         string path = WriteTempFile("""{"a":1}"""); // structurally valid enough for every loader to succeed

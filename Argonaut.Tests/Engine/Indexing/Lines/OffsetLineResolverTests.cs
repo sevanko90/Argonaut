@@ -74,7 +74,7 @@ public class OffsetLineResolverTests
         var mmap = new MMapFile(path);
         try
         {
-            var index = FileOffsetIndex.StartIndexing(mmap);
+            var index = FileOffsetIndex.StartIndexing(mmap, cancellationToken: TestContext.Current.CancellationToken);
             long offset = content.IndexOf("final", StringComparison.Ordinal);
 
             int? line = await OffsetLineResolver.ResolveWhenCoveredAsync(index, offset, CancellationToken.None);

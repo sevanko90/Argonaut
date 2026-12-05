@@ -257,23 +257,39 @@ many frames rendered - the headless compositor coalesces them depending on what 
 
 ## JSON-read types: settable properties, never `init`, when a file may leave fields out
 
-The source-generated `System.Text.Json` reader treats `init`-only properties like constructor
-parameters: it assigns **every** one, and a property missing from the file gets `null`/`false`/`0`
-- not the initialiser written on the property. The defaults in the class are silently ignored.
-Positional record parameters behave the same way.
+Whether an `init`-only property keeps its initialiser when the file leaves it out depends on the
+`System.Text.Json` version, not on the code. The .NET 10 source generator treated `init`-only
+properties like constructor parameters: it assigned **every** one, so a property missing from the
+file got `null`/`false`/`0`, not the initialiser written on the property. The .NET 11 generator
+keeps the initialiser. A rule that holds only on some runtimes is a trap for code that is copied,
+multi-targeted or moved back, so settable properties are the rule here regardless. Positional
+record parameters are constructor parameters on every version, and are filled the constructor way.
 
-Real bug: `Recipe`'s properties were `init`, and the Comma-separated list preset leaves out `open`
+Real bug, on .NET 10: `Recipe`'s properties were `init`, and the Comma-separated list preset leaves out `open`
 and `close`. They loaded as `null`, so applying the preset threw inside `Encoding.GetBytes`, the
 recipe dialog (which loads the first recipe) failed before its window appeared, and every file
 without `trimLines`/`skipBlankLines` had both quietly turned off. The presets that set every field
 worked, which hid it.
 
 - **A type read from a file someone may hand-edit, or that a later build may add fields to, uses
-  `{ get; set; }`.** The reader then constructs it with its initialisers and sets only what the
+  `{ get; set; }`.** Every reader then constructs it with its initialisers and sets only what the
   file has. A record keeps `with` and value equality either way.
 - **Test it with a sparse file**, not only a full one: `RecipeFolderStoreTests.ARecipeFileThatLeavesSettingsOut_GetsTheirDefaults`
   is the pattern - load `{ "separator": ", " }` and assert it equals `new Recipe { Separator = ", " }`.
 - The settings blocks (`ISettingsBlock`) are all settable classes already; keep new ones that way.
+
+## Headless UI tests: `[AvaloniaFact]`, never `HeadlessUnitTestSession`
+
+A test that needs the UI thread is marked `[AvaloniaFact]` or `[AvaloniaTheory]`
+(`Avalonia.Headless.XUnit`): it runs on Avalonia's headless UI thread, and xUnit awaits the whole
+async test. `HeadlessUnitTestSession.Dispatch` is banned (`Argonaut.Tests/BannedSymbols.txt`, a
+build error): an async body handed to it without a result binds to `Dispatch<TResult>(Func<TResult>)`
+and completes at its first `await`, so every assertion after that could not fail the test.
+
+- **Let the UI catch up with `HeadlessUi.PumpAsync`** (`using static Argonaut.Tests.Support.HeadlessUi;`),
+  never a file-local copy.
+- **A new test for a race or a teardown ordering must be seen to fail without its fix** before it is
+  trusted. A test that passes vacuously looks exactly like one that passes.
 
 ## Naming: say what it means, not what it is
 

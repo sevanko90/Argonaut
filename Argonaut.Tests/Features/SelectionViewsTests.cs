@@ -123,7 +123,7 @@ public class SelectionViewsTests
 
             vm.LoadSelectedLine(2);
             for (int i = 0; i < 200 && vm.SelectedLineJsonViewModel is null; i++)
-                await Task.Delay(10);
+                await Task.Delay(10, cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotNull(vm.SelectedLineJsonViewModel);
         }
         finally
@@ -198,7 +198,7 @@ public class SelectionViewsTests
 
             vm.LoadSelectedLine(1);
             for (int i = 0; i < 200 && vm.SelectedLineJsonViewModel is null; i++)
-                await Task.Delay(10);
+                await Task.Delay(10, cancellationToken: TestContext.Current.CancellationToken);
             Assert.NotNull(vm.SelectedLineJsonViewModel);
         }
         finally

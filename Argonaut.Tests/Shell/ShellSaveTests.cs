@@ -413,7 +413,7 @@ public sealed class ShellSaveTests : IDisposable
 
         saving.RequestStop();
 
-        Assert.False(await save.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(await save.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken));
         Assert.Empty(harness.Failures);
         Assert.True(harness.Shell.HasUnsavedChanges);
         Assert.False(harness.Shell.IsSaving);
@@ -439,7 +439,7 @@ public sealed class ShellSaveTests : IDisposable
                 pendingWhenWritten = harness.LineEndings.Pending;
         };
 
-        Assert.True(await harness.Shell.SaveAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.True(await harness.Shell.SaveAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
 
         Assert.Equal(0, pendingWhenWritten);
         Assert.Equal(2, harness.LineEndings.Asked.Count);
@@ -483,7 +483,7 @@ public sealed class ShellSaveTests : IDisposable
         Assert.False(harness.Shell.CanSave);
 
         saving!.RequestStop();
-        await save.WaitAsync(TimeSpan.FromSeconds(5));
+        await save.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(harness.Shell.CanSaveAs);
     }
 

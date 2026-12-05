@@ -25,10 +25,10 @@ CONFIGURATION="Release"
 APP_NAME="Argonaut"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROJECT="$ROOT_DIR/Argonaut/Argonaut.csproj"
-PUBLISH_DIR="$ROOT_DIR/Argonaut/bin/$CONFIGURATION/net10.0/$RID/publish"
+PUBLISH_DIR="$ROOT_DIR/Argonaut/bin/$CONFIGURATION/net11.0/$RID/publish"
 DIST_DIR="$ROOT_DIR/dist"
 VELOPACK_OUT_DIR="$DIST_DIR/velopack"
-APP_STAGE_DIR="$ROOT_DIR/Argonaut/bin/$CONFIGURATION/net10.0/$RID/app-stage"
+APP_STAGE_DIR="$ROOT_DIR/Argonaut/bin/$CONFIGURATION/net11.0/$RID/app-stage"
 TEAM_ID="5S97A7W8W5"
 
 if [ -z "$RAW_VERSION" ]; then

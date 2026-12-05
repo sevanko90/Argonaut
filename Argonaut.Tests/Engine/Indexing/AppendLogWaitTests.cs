@@ -42,11 +42,11 @@ public class AppendLogWaitTests
         var large = index.WaitForCount(500);
 
         index.Publish(2);
-        await small.WaitAsync(TimeSpan.FromSeconds(5));
+        await small.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(large.IsCompleted);
 
         index.Publish(498);
-        await large.WaitAsync(TimeSpan.FromSeconds(5));
+        await large.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class AppendLogWaitTests
         var small = index.WaitForCount(2);
 
         index.Publish(2);
-        await small.WaitAsync(TimeSpan.FromSeconds(5));
+        await small.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(large.IsCompleted);
     }
 
@@ -75,7 +75,7 @@ public class AppendLogWaitTests
 
         index.Stop();
 
-        await Task.WhenAll(waits).WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(waits).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public class AppendLogWaitTests
         index.Publish(3);
         index.Stop();
 
-        await index.WaitForCount(1_000).WaitAsync(TimeSpan.FromSeconds(5));
+        await index.WaitForCount(1_000).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -113,7 +113,7 @@ public class AppendLogWaitTests
                     continue;
                 }
 
-                await waits[i].WaitAsync(TimeSpan.FromSeconds(5));
+                await waits[i].WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             }
         }
     }

@@ -170,7 +170,7 @@ public class SearchSessionTests
             var matcher = new BlockingMatcher();
             var session = SearchSession.Start(LoadFromPath.ScanTargetFor(path), matcher, chunkSize: 64);
 
-            matcher.Entered.Wait();
+            matcher.Entered.Wait(TestContext.Current.CancellationToken);
             session.RequestStop();
             matcher.Release.Set();
 

@@ -146,7 +146,7 @@ public class JsonDiffSessionTests
         try
         {
             var session = LoadFromPath.StartDiff(leftPath, rightPath);
-            await Task.Delay(50);
+            await Task.Delay(50, cancellationToken: TestContext.Current.CancellationToken);
             session.Dispose();
 
             Assert.True(session.Diff.IndexingTask.IsCompleted);

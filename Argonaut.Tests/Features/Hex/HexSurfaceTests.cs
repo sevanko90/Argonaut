@@ -4,10 +4,12 @@ using Argonaut.Ui.Rows;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Hex;
 
@@ -52,47 +54,35 @@ public sealed class HexSurfaceTests
 
     private const int WindowHeight = 440;
 
-    private static async Task PumpAsync()
+    private static async Task With(FakeDocument document, Func<HexSurface, Window, Task> body)
     {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static Task With(FakeDocument document, Func<HexSurface, Window, Task> body)
-    {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(HexSurfaceTests).Assembly);
-        return session.Dispatch(async () =>
+        var surface = new HexSurface { FontSize = 13 };
+        var window = new Window { Width = 800, Height = WindowHeight, Content = surface };
+        try
         {
-            var surface = new HexSurface { FontSize = 13 };
-            var window = new Window { Width = 800, Height = WindowHeight, Content = surface };
-            try
-            {
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                surface.Document = document;
-                window.CaptureRenderedFrame();
-                await body(surface, window);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            surface.Document = document;
+            window.CaptureRenderedFrame();
+            await body(surface, window);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static int ScreenRows => (int)(WindowHeight / RowSurface.RowHeight) + 1;
 
-    [Fact]
+    [AvaloniaFact]
     public Task OnlyTheRowsOnScreen_AreRead() => With(new FakeDocument(10_000_000), (surface, _) =>
     {
         Assert.InRange(surface.CachedLayoutCount, 1, ScreenRows);
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ScrollingThenPainting_LaysOutTheNewRowsInsideTheFrame_AndDropsTheOld() => With(new FakeDocument(10_000_000), (surface, window) =>
     {
         var document = (FakeDocument)surface.Document!;
@@ -107,7 +97,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task FortyGigabytes_ScrollsExactlyToItsLastRow() => With(new FakeDocument(40L * 1024 * 1024 * 1024 + 5), (surface, window) =>
     {
         var document = (FakeDocument)surface.Document!;
@@ -119,7 +109,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AGrowingDocument_CanBeScrolledIntoWhatArrived() => With(new FakeDocument(160), (surface, window) =>
     {
         var document = (FakeDocument)surface.Document!;
@@ -133,7 +123,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task EachByte_IsColouredByItsClass_InBothColumns() => With(new FakeDocument(0), (surface, _) =>
     {
         var muted = new SolidColorBrush(Colors.Gray);
@@ -157,7 +147,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ZeroBytes_TakeTheirOwnFainterColour() => With(new FakeDocument(0), (surface, _) =>
     {
         var offsets = new SolidColorBrush(Colors.Gray);
@@ -171,7 +161,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheBytesUnderThePointer_IsTheSameInEitherPanel() => With(new FakeDocument(1000), (surface, _) =>
     {
         foreach (int column in new[] { 0, 7, 8, 15 })
@@ -191,7 +181,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task MovingToAnotherByte_IsReported_AndScrollingLetsItGo() => With(new FakeDocument(100_000), (surface, _) =>
     {
         var reported = new List<long?>();
@@ -205,7 +195,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ThePointerPastTheEnd_MarksNothing() => With(new FakeDocument(3), (surface, _) =>
     {
         surface.HoverAt(surface.CentreOfByte(2, inCharacters: false));
@@ -252,7 +242,7 @@ public sealed class HexSurfaceTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task AClick_PutsTheCaretOnTheByte_InEitherPanel_AndPicksThePanelTheKeysActIn() => With(new FakeDocument(1000), (surface, _) =>
     {
         surface.ClickAt(surface.CentreOfByte(9, inCharacters: true, screenRow: 2));
@@ -265,7 +255,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ADrag_SelectsBothEnds_EitherWay_AndAShiftClickExtends() => With(new FakeDocument(1000), (surface, _) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -281,7 +271,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AClickAfterASmallSelection_SelectsTheSameWidthThere_AndEscapeClearsIt() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -301,7 +291,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task APressThatShiftsWithinItsByte_KeepsTheWidth_ButADragToAnotherSetsANewOne() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -320,7 +310,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARightClickInsideTheSelection_KeepsIt() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -333,7 +323,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARightClickOutsideTheSelection_MovesTheCaretThere() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -346,7 +336,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARightClickOnTheOutline_WithNothingSelected_LeavesTheCaret_AndTheMenuActsOnTheOutline() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -362,7 +352,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARightClickOnASelectionInsideTheOutline_ActsOnTheSelection() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -378,7 +368,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ADoubleClick_LetsAKeptWidthGo() => With(new FakeDocument(1000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -393,7 +383,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ADragPastThePanel_SelectsToTheNearestByte() => With(new FakeDocument(1000), (surface, _) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -404,7 +394,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task MovingTheCaretOffScreen_ScrollsJustEnoughToKeepIt() => With(new FakeDocument(1_000_000), (surface, window) =>
     {
         surface.MoveCaret(HexMove.PageDown);
@@ -421,7 +411,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheViewport_IsReportedToTheCursor_AsItScrolls() => With(new FakeDocument(1_000_000), (surface, _) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -433,7 +423,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealOffScreen_ScrollsTheCaretIntoView() => With(new FakeDocument(1_000_000), (surface, window) =>
     {
         surface.Document!.Cursor.Reveal(new ByteRange(500_000, 10));
@@ -445,7 +435,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealBeforeTheViewHasASize_WaitsForIt() => With(new FakeDocument(0), (surface, window) =>
     {
         var document = new FakeDocument(1_000_000);
@@ -457,7 +447,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TheCaretAndSelection_DrawWhileScrolling_WithoutAVisualChangeInTheFrame() => With(new FakeDocument(1_000_000), (surface, window) =>
     {
         var cursor = surface.Document!.Cursor;
@@ -470,7 +460,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task AnEmptyDocument_DrawsNothing() => With(new FakeDocument(0), (surface, window) =>
     {
         window.CaptureRenderedFrame();
@@ -479,7 +469,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Grouped_AClickInTheHexPanel_TakesTheGroup_AndInTheCharacters_TheByte() => With(new FakeDocument(1000), (surface, _) =>
     {
         surface.GroupSize = 4;
@@ -491,7 +481,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Grouped_EveryByteIsStillUnderThePointer_InBothPanels() => With(new FakeDocument(1000), (surface, _) =>
     {
         foreach (int size in HexRows.GroupSizes)
@@ -507,7 +497,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Grouped_ADragTakesWholeGroups() => With(new FakeDocument(1000), (surface, _) =>
     {
         surface.GroupSize = 8;
@@ -516,7 +506,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ChangingTheGrouping_LaysTheRowsOutAgain_AndDrawsAPartialLastGroup() => With(new FakeDocument(1_000_003), (surface, window) =>
     {
         surface.ScrollToEnd();
@@ -540,7 +530,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Grouped_AGrowingDocumentsLastGroup_FillsInAsItArrives() => With(new FakeDocument(18), (surface, window) =>
     {
         var document = (FakeDocument)surface.Document!;
@@ -560,7 +550,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ReadingUtf8_DrawsCharactersAcrossRows_WithoutAVisualChangeInTheFrame() => With(new FakeDocument(0), (surface, window) =>
     {
         // A euro sign whose first byte ends the first row, and an emoji inside the second.
@@ -584,7 +574,7 @@ public sealed class HexSurfaceTests
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WhenAStreamedDocumentGrows_ItsPartialLastRowIsLaidOutAgain() => With(new FakeDocument(20), (surface, window) =>
     {
         var document = (FakeDocument)surface.Document!;

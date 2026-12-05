@@ -54,9 +54,9 @@ public class DependentReadContextTests
         thread.Start();
         try
         {
-            await Task.WhenAll(entered.Task, applied.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            await Task.WhenAll(entered.Task, applied.Task).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
             release.SetResult();
-            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(reading!.IsCompletedSuccessfully);
             Assert.NotEmpty(uiContext.Callbacks);
         }
@@ -95,7 +95,7 @@ public class DependentReadContextTests
             catch (Exception ex) { completed.SetException(ex); }
         }) { IsBackground = true };
         thread.Start();
-        try { await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+        try { await completed.Task.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken); }
         finally
         {
             // Also releases a regressed implementation's blocked disposal after timeout.

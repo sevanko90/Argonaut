@@ -8,6 +8,7 @@ using Argonaut.Engine.Saving;
 using Argonaut.Features.Hex;
 using Argonaut.Ui.Launching;
 using Argonaut.Ui.Notifications;
+using Argonaut.Ui.Documents;
 
 namespace Argonaut.Shell.Files;
 

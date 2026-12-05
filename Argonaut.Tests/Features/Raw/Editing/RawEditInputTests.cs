@@ -9,9 +9,11 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw.Editing;
 
@@ -51,12 +53,6 @@ public sealed class RawEditInputTests : IDisposable
         return path;
     }
 
-    private static async Task PumpAsync(int milliseconds = 30)
-    {
-        await Task.Delay(milliseconds);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
         => window.KeyPress(key, modifiers, PhysicalKey.None, string.Empty);
 
@@ -91,50 +87,46 @@ public sealed class RawEditInputTests : IDisposable
             await body(window, vm, surface);
         });
 
-    private Task WithView(string content, Func<Window, RawViewModel, RawTextSurface, Task> body)
+    private async Task WithView(string content, Func<Window, RawViewModel, RawTextSurface, Task> body)
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RawEditInputTests).Assembly);
-        return session.Dispatch(async () =>
+        // No shell hands this document its input's line endings, so new lines would follow the
+        // platform's - CRLF on Windows. Fixed to LF so the expected text is the same everywhere.
+        var vm = new RawViewModel(new RawViewSettings(), defaultLineEnding: LineEndingStyle.Lf);
+        Window? window = null;
+        try
         {
-            // No shell hands this document its input's line endings, so new lines would follow the
-            // platform's - CRLF on Windows. Fixed to LF so the expected text is the same everywhere.
-            var vm = new RawViewModel(new RawViewSettings(), defaultLineEnding: LineEndingStyle.Lf);
-            Window? window = null;
-            try
+            await vm.LoadAsync(WriteFile(content));
+            await vm.IndexingTask;
+
+            var view = new RawView { DataContext = vm };
+
+            // A zero-sized focusable sibling, so a test can park focus somewhere other than
+            // the surface without changing the viewport the rows are laid out into.
+            var focusSink = new Button { Name = FocusSinkName, Width = 0, Height = 0 };
+            window = new Window
             {
-                await vm.LoadAsync(WriteFile(content));
-                await vm.IndexingTask;
+                Width = 800,
+                Height = 400,
+                Content = new Grid { Children = { view, focusSink } }
+            };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
 
-                var view = new RawView { DataContext = vm };
+            var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
+            await PumpAsync();
 
-                // A zero-sized focusable sibling, so a test can park focus somewhere other than
-                // the surface without changing the viewport the rows are laid out into.
-                var focusSink = new Button { Name = FocusSinkName, Width = 0, Height = 0 };
-                window = new Window
-                {
-                    Width = 800,
-                    Height = 400,
-                    Content = new Grid { Children = { view, focusSink } }
-                };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-
-                var surface = window.GetVisualDescendants().OfType<RawTextSurface>().First();
-                await PumpAsync();
-
-                await body(window, vm, surface);
-                return true;
-            }
-            finally
-            {
-                window?.Close();
-                vm.Dispose();
-            }
-        }, CancellationToken.None);
+            await body(window, vm, surface);
+            return;
+        }
+        finally
+        {
+            window?.Close();
+            vm.Dispose();
+        }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task TypingAtTheCaret_ChangesTheDocument()
         => WhileEditing("hello world\n", async (window, vm, _) =>
         {
@@ -149,7 +141,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(vm.IsDirty);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TypingWhileNotInEditMode_LeavesTheDocumentAlone()
         => WithView("hello world\n", async (window, vm, _) =>
         {
@@ -160,7 +152,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal("hello world\n", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Backspace_RemovesTheCharacterBeforeTheCaret()
         => WhileEditing("abc\n", async (window, vm, _) =>
         {
@@ -174,7 +166,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(1, vm.Caret.Caret.Offset);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Delete_RemovesTheCharacterUnderTheCaret()
         => WhileEditing("abc\n", async (window, vm, _) =>
         {
@@ -187,7 +179,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal("ac\n", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task Enter_SplitsTheLineAndTheViewGainsARow()
         => WhileEditing("abcdef\n", async (window, vm, _) =>
         {
@@ -202,7 +194,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(rowsBefore + 1, vm.RowCount);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TypedText_ShowsUpInTheRowTheViewDraws()
         => WhileEditing("abc\ndef\n", async (window, vm, surface) =>
         {
@@ -220,7 +212,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(surface.RealizedRowCount >= 2);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task UndoAndRedo_WalkTheDocumentBackAndForward()
         => WhileEditing("abc\n", async (window, vm, _) =>
         {
@@ -240,7 +232,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal("abcd\n", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TypingOverASelection_ReplacesIt()
         => WhileEditing("hello world\n", async (window, vm, _) =>
         {
@@ -254,7 +246,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal("hello there\n", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task EditModeRefusesToStart_UntilIndexingHasFinished()
         => WithView("abc\n", async (_, vm, _) =>
         {
@@ -267,7 +259,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(vm.IsEditing);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task LeavingEditModeWithoutTyping_PutsTheViewBackOnTheFile()
         => WhileEditing("abc\n", async (_, vm, _) =>
         {
@@ -281,7 +273,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Same(vm.Bytes, vm.Document);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task LeavingEditModeAfterTyping_KeepsTheEdits()
         => WhileEditing("abc\n", async (window, vm, _) =>
         {
@@ -298,7 +290,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal("abcd\n", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TurningEditModeOn_TakesFocusBackFromTheToolbar()
         => WithView("abc\n", async (window, vm, surface) =>
         {
@@ -348,7 +340,7 @@ public sealed class RawEditInputTests : IDisposable
         return new RawTrailingLineRows(scan, source).RowCount;
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task WrapWidth_StaysChangeableWhileEditing()
         => WhileEditing("abc\n", async (_, vm, _) =>
         {
@@ -356,7 +348,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(((RawToolbarViewModel)vm.Toolbar!).CanChangeWrapWidth);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task WrapWidth_ChangesWhileEdited_AndTheEditsSurvive()
         => WhileEditing(LongLines, async (window, vm, _) =>
         {
@@ -380,7 +372,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(vm.IndexGeneration > generation);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TypingAfterARewrap_EditsTheDocumentAtTheNewWidth()
         => WhileEditing(LongLines, async (window, vm, _) =>
         {
@@ -403,7 +395,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(FreshRowCount(vm, target), vm.RowCount);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task UndoAfterARewrap_WalksBackEditsMadeBeforeIt()
         => WhileEditing(LongLines, async (window, vm, _) =>
         {
@@ -424,7 +416,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(FreshRowCount(vm, target), vm.RowCount);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task TwoQuickWrapChanges_EndAtTheLastOne()
         => WhileEditing(LongLines, async (window, vm, _) =>
         {
@@ -446,7 +438,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(FreshRowCount(vm, last), vm.RowCount);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task LeavingEditModeUntouchedAfterARewrap_KeepsTheNewWidth()
         => WhileEditing(LongLines, async (_, vm, _) =>
         {
@@ -464,7 +456,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(FreshRowCount(vm, target), vm.RowCount);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task EnteringEditModeAgainAfterARewrap_EditsAtTheNewWidth()
         => WithView(LongLines, async (window, vm, _) =>
         {
@@ -496,7 +488,7 @@ public sealed class RawEditInputTests : IDisposable
     private static void ChooseWrapWidthFromTheToolbar(RawViewModel vm, int width)
         => ((RawToolbarViewModel)vm.Toolbar!).WrapWidthIndex = Array.IndexOf(RawViewSettings.Widths, width);
 
-    [Fact]
+    [AvaloniaFact]
     public Task ChoosingAWrapWidthWhileEditing_GivesFocusBackToTheText()
         => WhileEditing(LongLines, async (window, vm, surface) =>
         {
@@ -517,7 +509,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.StartsWith("wwwwwK", DocumentText(vm));
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ChoosingAWrapWidthWhileViewing_GivesFocusBackToTheText()
         => WithView(LongLines, async (window, vm, surface) =>
         {
@@ -533,7 +525,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.True(surface.IsFocused);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ChoosingColoursFromTheToolbar_GivesFocusBackToTheText()
         => WhileEditing("hello\n", async (window, vm, surface) =>
         {
@@ -577,7 +569,7 @@ public sealed class RawEditInputTests : IDisposable
         await PumpAsync(50);
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task RewrapWhileEdited_KeepsTheCaretWhereItWasOnScreen()
         => WhileEditing(TallDocument, async (window, vm, _) =>
         {
@@ -600,7 +592,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(heightBefore, CaretRow(vm) - after.First);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task RewrapWhileEdited_WithTheCaretScrolledAway_KeepsTheTopOfTheView()
         => WhileEditing(TallDocument, async (window, vm, _) =>
         {
@@ -624,7 +616,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(vm.RowIndex!.RowForOffset(topStart), Viewport(vm).First);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task RewrapUnedited_KeepsTheCaretWhereItWasOnScreen()
         => WithView(TallDocument, async (_, vm, _) =>
         {
@@ -645,7 +637,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Equal(heightBefore, CaretRow(vm) - after.First);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task RewrapUnedited_WithTheCaretScrolledAway_KeepsTheTopOfTheView()
         => WithView(TallDocument, async (_, vm, _) =>
         {
@@ -673,7 +665,7 @@ public sealed class RawEditInputTests : IDisposable
         return text.ToString();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task EditOverview_IsHiddenUntilThereIsAnEditor()
         => WithView(ManyLines(10), async (window, vm, _) =>
         {
@@ -687,7 +679,7 @@ public sealed class RawEditInputTests : IDisposable
             Assert.Empty(overview.Marks);
         });
 
-    [Fact]
+    [AvaloniaFact]
     public Task EditOverview_MarksAnEditAndClickingItPutsTheCaretThere()
         => WhileEditing(ManyLines(2000), async (window, vm, _) =>
         {
@@ -716,7 +708,7 @@ public sealed class RawEditInputTests : IDisposable
     /// <summary>The strip is the scrollbar's scale turned into marks, so it spans exactly the
     /// scrollbar's track - not the arrow buttons either side of it, or an edit at the top of the
     /// document would sit level with the up arrow, above where the thumb can reach.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task EditOverview_SpansTheScrollbarsTrack()
         => WhileEditing(ManyLines(2000), async (window, _, _) =>
         {

@@ -198,7 +198,7 @@ public sealed class JsonTreePathsTests
         json.Append("\"target\"]");
         var bytes = new MemoryByteSource(Encoding.UTF8.GetBytes(json.ToString()));
 
-        var index = JsonSparseIndex.StartIndexing(bytes);
+        var index = JsonSparseIndex.StartIndexing(bytes, cancellationToken: TestContext.Current.CancellationToken);
         var reader = new JsonTreeReader(bytes);
         var result = JsonTreePaths.Resolve(index.Structure, reader, new JsonTreeText(bytes, index.Structure, reader), "$[200000]");
 
@@ -220,7 +220,7 @@ public sealed class JsonTreePathsTests
             text.Append(i == 0 ? "" : ",\n").Append($"{{\"id\":{i},\"coordinates\":[[{i},1],[{i},2],[{i},3]]}}");
         byte[] json = Encoding.UTF8.GetBytes(text.Append("\n]}").ToString());
         var growing = new GrowingByteSource(json, initiallyAvailable: json.Length / 2);
-        var index = JsonSparseIndex.StartIndexing(growing, promotionBytes: 256, checkpointBytes: 64);
+        var index = JsonSparseIndex.StartIndexing(growing, promotionBytes: 256, checkpointBytes: 64, cancellationToken: TestContext.Current.CancellationToken);
         try
         {
             Assert.True(SpinWait.SpinUntil(() => index.Structure.ScannedTo >= json.Length / 2 - 256, TimeSpan.FromSeconds(10)));

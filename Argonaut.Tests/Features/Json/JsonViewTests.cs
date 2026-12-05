@@ -8,9 +8,11 @@ using Argonaut.Ui.Tree;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -26,40 +28,28 @@ public sealed class JsonViewTests : IDisposable
 
     public void Dispose() => File.Delete(path);
 
-    private static async Task PumpAsync()
-    {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private Task WithView(string json, Func<Window, JsonViewModel, TreeSurface, Task> body)
+    private async Task WithView(string json, Func<Window, JsonViewModel, TreeSurface, Task> body)
     {
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(JsonViewTests).Assembly);
-        return session.Dispatch(async () =>
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
+        var window = new Window { Width = 900, Height = 500 };
+        try
         {
-            var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
-            var window = new Window { Width = 900, Height = 500 };
-            try
-            {
-                await vm.LoadAsync(path);
-                await vm.IndexingTask;
-                window.Content = new JsonView { DataContext = vm };
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                await PumpAsync();
+            await vm.LoadAsync(path);
+            await vm.IndexingTask;
+            window.Content = new JsonView { DataContext = vm };
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            await PumpAsync();
 
-                var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
-                await body(window, vm, surface);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            var surface = window.GetVisualDescendants().OfType<TreeSurface>().Single();
+            await body(window, vm, surface);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static string BigDocument()
@@ -70,7 +60,7 @@ public sealed class JsonViewTests : IDisposable
         return json.Append("]}").ToString();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public Task ALoadedDocumentDrawsItsFirstRows() => WithView(BigDocument(), (_, vm, surface) =>
     {
         Assert.Same(vm.Tree, surface.Document);
@@ -79,7 +69,7 @@ public sealed class JsonViewTests : IDisposable
         return Task.CompletedTask;
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealSelectsTheRowAndFillsInThePath() => WithView(BigDocument(), async (_, vm, surface) =>
     {
         string json = File.ReadAllText(path);
@@ -101,7 +91,7 @@ public sealed class JsonViewTests : IDisposable
         Assert.Equal(TreeRowShape.Open, surface.SelectedRow!.Value.Shape);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ARevealedMatchIsTheCurrentOneInItsRow() => WithView("""{"fruit":"banana bandana","other":"nab"}""", async (_, vm, surface) =>
     {
         string json = File.ReadAllText(path);
@@ -127,7 +117,7 @@ public sealed class JsonViewTests : IDisposable
 
     /// <summary>A JWT's chip opens a card over the tree with its header and claims as a tree of
     /// their own; a click elsewhere closes it and lets the preview go.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task ClickingAJwtChipOpensACardWithItsClaims() => WithView($$"""{"token":"{{Jwt()}}"}""", async (window, vm, surface) =>
     {
         int index = surface.RealizedRows.ToList().FindIndex(r => r.Shape == TreeRowShape.Leaf);
@@ -153,7 +143,7 @@ public sealed class JsonViewTests : IDisposable
     private static bool CardIsOpen(Window window)
         => window.GetVisualDescendants().OfType<JsonView>().Single().FindControl<Argonaut.Features.Json.Preview.HintCard>("HintCard")!.IsOpen;
 
-    [Fact]
+    [AvaloniaFact]
     public Task AHintPreviewsWhatItsValueEncodes() => WithView("""{"embedded":"{\"a\":1,\"b\":[2]}","text":"aGVsbG8gdGhlcmUsIHJlYWRlcg==","bad":"{\"a\":"}""", async (_, vm, _) =>
     {
         string json = File.ReadAllText(path);
@@ -177,7 +167,7 @@ public sealed class JsonViewTests : IDisposable
         text.Preview.Dispose();
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task NavigatingToAPathRevealsIt() => WithView(BigDocument(), async (_, vm, surface) =>
     {
         await vm.NavigateToPathAsync("$.items[19999].tags[1]");
@@ -187,7 +177,7 @@ public sealed class JsonViewTests : IDisposable
         Assert.Equal("b", vm.SelectedValueText);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task BindingASchemaOpensTheGutter() => WithView("""{"id":1,"name":"x"}""", async (_, vm, surface) =>
     {
         double before = surface.PanViewportWidth;
@@ -200,7 +190,7 @@ public sealed class JsonViewTests : IDisposable
 
     /// <summary>A right-click on a row selects its node and opens the node menu, instead of
     /// copying the value outright.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task RightClickingARowSelectsItAndOpensTheNodeMenu() => WithView("""{"a":1,"b":[1,2],"c":"x"}""", async (window, vm, surface) =>
     {
         // The second row: "a": 1.

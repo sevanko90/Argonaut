@@ -289,7 +289,7 @@ public class RawEditControllerTests
         // The append log is read lock-free because nothing already written ever changes;
         // layering a mutating coordinate system over one still being appended to would end that.
         var source = new GrowingByteSource(Encoding.UTF8.GetBytes("abc\n"));
-        var scan = RawSegmentIndex.StartIndexing(source, WrapWidth);
+        var scan = RawSegmentIndex.StartIndexing(source, WrapWidth, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(RawEditController.CanEdit(scan));
         Assert.Throws<ArgumentException>(() => new RawEditController(scan, source));
@@ -405,7 +405,7 @@ public class RawEditControllerTests
     {
         var (editor, _) = EditingWithSource("abc\n");
         var arriving = new GrowingByteSource(Encoding.UTF8.GetBytes("abc\n"));
-        var unfinished = RawSegmentIndex.StartIndexing(arriving, 40);
+        var unfinished = RawSegmentIndex.StartIndexing(arriving, 40, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Throws<ArgumentException>(() => editor.Rewrap(unfinished));
 

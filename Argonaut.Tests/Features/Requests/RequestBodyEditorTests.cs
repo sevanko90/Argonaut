@@ -2,6 +2,7 @@ using System.Text;
 using Argonaut.Features.Raw;
 using Argonaut.Features.Requests;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 
 namespace Argonaut.Tests.Features.Requests;
@@ -20,77 +21,62 @@ public sealed class RequestBodyEditorTests
         }
     }
 
-    [Fact]
-    public Task WhatIsTyped_IsTheBody()
+    [AvaloniaFact]
+    public async Task WhatIsTyped_IsTheBody()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RequestBodyEditorTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            using var body = new RequestBodyEditor(new RawViewSettings());
-            await body.LoadAsync(Encoding.UTF8.GetBytes("{}"));
-            await UntilAsync(() => body.Editor!.IsEditing);
+        using var body = new RequestBodyEditor(new RawViewSettings());
+        await body.LoadAsync(Encoding.UTF8.GetBytes("{}"));
+        await UntilAsync(() => body.Editor!.IsEditing);
 
-            Assert.True(body.Editor!.IsEditing);
-            Assert.Equal("{}", Encoding.UTF8.GetString(body.ReadBody()));
+        Assert.True(body.Editor!.IsEditing);
+        Assert.Equal("{}", Encoding.UTF8.GetString(body.ReadBody()));
 
-            body.Editor.TypeText("x");
+        body.Editor.TypeText("x");
 
-            Assert.Equal(3, body.ReadBody().Length);
-            return true;
-        }, CancellationToken.None);
+        Assert.Equal(3, body.ReadBody().Length);
     }
 
-    [Fact]
-    public Task LoadingAgain_ReplacesTheEditor_AndReleasesTheOldOne()
+    [AvaloniaFact]
+    public async Task LoadingAgain_ReplacesTheEditor_AndReleasesTheOldOne()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RequestBodyEditorTests).Assembly);
-        return session.Dispatch(async () =>
-        {
-            using var body = new RequestBodyEditor(new RawViewSettings());
-            int changes = 0;
-            body.EditorChanged += (_, _) => changes++;
+        using var body = new RequestBodyEditor(new RawViewSettings());
+        int changes = 0;
+        body.EditorChanged += (_, _) => changes++;
 
-            await body.LoadAsync(Encoding.UTF8.GetBytes("one"));
-            var first = body.Editor!;
-            await body.LoadAsync(Encoding.UTF8.GetBytes("second"));
+        await body.LoadAsync(Encoding.UTF8.GetBytes("one"));
+        var first = body.Editor!;
+        await body.LoadAsync(Encoding.UTF8.GetBytes("second"));
 
-            Assert.NotSame(first, body.Editor);
-            Assert.Throws<ObjectDisposedException>(() => first.Document!.CopyTo(0, new byte[1]));
-            Assert.Equal(2, changes);
-            Assert.Equal("second", Encoding.UTF8.GetString(body.ReadBody()));
-            return true;
-        }, CancellationToken.None);
+        Assert.NotSame(first, body.Editor);
+        Assert.Throws<ObjectDisposedException>(() => first.Document!.CopyTo(0, new byte[1]));
+        Assert.Equal(2, changes);
+        Assert.Equal("second", Encoding.UTF8.GetString(body.ReadBody()));
     }
 
     /// <summary>Regression: the editor was published before its load finished, and a layout pass
     /// in between arranged the body view against a view model with no rows yet - an unhandled
     /// InvalidOperationException ("LoadAsync must complete before Rows is accessed"). Whatever
     /// sees the editor must be able to read its rows.</summary>
-    [Fact]
-    public Task TheEditor_IsOnlyPublishedOnceLoaded()
+    [AvaloniaFact]
+    public async Task TheEditor_IsOnlyPublishedOnceLoaded()
     {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RequestBodyEditorTests).Assembly);
-        return session.Dispatch(async () =>
+        using var body = new RequestBodyEditor(new RawViewSettings());
+        var failures = new List<Exception>();
+        body.EditorChanged += (_, _) =>
         {
-            using var body = new RequestBodyEditor(new RawViewSettings());
-            var failures = new List<Exception>();
-            body.EditorChanged += (_, _) =>
+            try
             {
-                try
-                {
-                    _ = body.Editor?.Rows;
-                }
-                catch (Exception ex)
-                {
-                    failures.Add(ex);
-                }
-            };
+                _ = body.Editor?.Rows;
+            }
+            catch (Exception ex)
+            {
+                failures.Add(ex);
+            }
+        };
 
-            await body.LoadAsync(Encoding.UTF8.GetBytes("{}"));
-            await body.LoadAsync(Encoding.UTF8.GetBytes("[]"));
+        await body.LoadAsync(Encoding.UTF8.GetBytes("{}"));
+        await body.LoadAsync(Encoding.UTF8.GetBytes("[]"));
 
-            Assert.Empty(failures);
-            return true;
-        }, CancellationToken.None);
+        Assert.Empty(failures);
     }
 }

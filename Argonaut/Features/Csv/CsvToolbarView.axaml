@@ -1,0 +1,24 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:csv="clr-namespace:Argonaut.Features.Csv"
+             xmlns:icons="clr-namespace:Argonaut.Ui.Icons"
+             x:Class="Argonaut.Features.Csv.CsvToolbarView"
+             x:DataType="csv:CsvToolbarViewModel">
+    <!-- The table as Markdown, once the whole document is indexed. -->
+    <StackPanel Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+        <Button Classes="tool" Click="OnCopyMarkdown" IsEnabled="{Binding IsIndexed}"
+                ToolTip.Tip="Copy the table as a Markdown table">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:LucideIcon Data="{StaticResource Icon.CopyValue}" />
+                <TextBlock Classes="toolvalue" Text="Copy as Markdown" />
+            </StackPanel>
+        </Button>
+        <Button Classes="tool" Click="OnSaveMarkdown" IsEnabled="{Binding IsIndexed}" IsVisible="{Binding CanSaveMarkdown}"
+                ToolTip.Tip="Save the table as a Markdown file">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <icons:LucideIcon Data="{StaticResource Icon.Save}" />
+                <TextBlock Classes="toolvalue" Text="Save as Markdown…" />
+            </StackPanel>
+        </Button>
+    </StackPanel>
+</UserControl>

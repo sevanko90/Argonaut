@@ -1,0 +1,1 @@
+T:Avalonia.Headless.HeadlessUnitTestSession; Mark the test [AvaloniaFact] or [AvaloniaTheory] instead - it runs on the headless UI thread and xUnit awaits the whole test. An async body given to HeadlessUnitTestSession.Dispatch without a result completes at its first await, so assertions after it cannot fail the test.

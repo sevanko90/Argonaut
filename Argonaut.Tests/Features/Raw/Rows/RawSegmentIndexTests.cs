@@ -333,7 +333,7 @@ public class RawSegmentIndexTests
         {
             File.WriteAllBytes(path, "abc"u8.ToArray());
             using var file = new MMapFile(path);
-            Assert.Throws<ArgumentOutOfRangeException>(() => RawSegmentIndex.StartIndexing(file, 3));
+            Assert.Throws<ArgumentOutOfRangeException>(() => RawSegmentIndex.StartIndexing(file, 3, cancellationToken: TestContext.Current.CancellationToken));
         }
         finally
         {
@@ -509,7 +509,7 @@ public class RawSegmentIndexTests
     [Fact]
     public async Task LineQueries_OnAnEmptySource()
     {
-        var index = RawSegmentIndex.StartIndexing(new MemoryByteSource([]), 8);
+        var index = RawSegmentIndex.StartIndexing(new MemoryByteSource([]), 8, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         Assert.Equal((0L, 0, 1), index.LineStartContaining(0));
@@ -576,7 +576,7 @@ public class RawSegmentIndexTests
     public async Task TheScan_HintsTheBytesAheadOfIt()
     {
         var source = new PrefetchRecordingSource(System.Text.Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("a row\n", 1000))));
-        var index = RawSegmentIndex.StartIndexing(source, 160);
+        var index = RawSegmentIndex.StartIndexing(source, 160, cancellationToken: TestContext.Current.CancellationToken);
         await index.IndexingTask;
 
         Assert.Equal(0, source.Hints[0].Offset);

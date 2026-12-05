@@ -16,7 +16,7 @@ namespace Argonaut.Engine.Http;
 /// the status, then copies the body in chunks, so nothing about a response is held in memory.
 ///
 /// Compression is handled here rather than by the client's handler: every request accepts gzip,
-/// deflate and Brotli, and a response that uses one (many APIs always do) is decompressed as it
+/// deflate, Brotli and Zstandard, and a response that uses one (many APIs always do) is decompressed as it
 /// streams to the file. Progress counts the bytes as they come over the wire, since that is what
 /// <c>Content-Length</c> measures.
 /// </summary>
@@ -80,7 +80,7 @@ public sealed class HttpClientFetcher(HttpClient client) : IHttpFetcher
         }
     }
 
-    private static readonly string[] AcceptedEncodings = ["gzip", "deflate", "br"];
+    private static readonly string[] AcceptedEncodings = ["gzip", "deflate", "br", "zstd"];
 
     /// <summary>The start of a failure's body as text - up to
     /// <see cref="HttpFetchException.MaxServerMessageBytes"/>, decompressed - or null when it cannot
@@ -118,6 +118,7 @@ public sealed class HttpClientFetcher(HttpClient client) : IHttpFetcher
                 "gzip" or "x-gzip" => new GZipStream(body, CompressionMode.Decompress),
                 "deflate" => new ZLibStream(body, CompressionMode.Decompress),
                 "br" => new BrotliStream(body, CompressionMode.Decompress),
+                "zstd" => new ZstandardStream(body, CompressionMode.Decompress),
                 "identity" or "" => body,
                 var other => throw new NotSupportedException(other),
             };

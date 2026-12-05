@@ -76,7 +76,7 @@ public class LineRangeLocatorTests
 
             foreach (IByteSource source in new IByteSource[] { new MemoryByteSource(bytes), new SplitByteSource(bytes, 4093) })
             {
-                var located = LineRangeLocator.Locate(source, first, last)!.Value;
+                var located = LineRangeLocator.Locate(source, first, last, cancellationToken: TestContext.Current.CancellationToken)!.Value;
                 Assert.Equal(expected, Slice(text, located));
                 Assert.Equal(last, located.LastLine);
             }
@@ -104,7 +104,7 @@ public class LineRangeLocatorTests
     {
         var source = new MemoryByteSource("a\n"u8.ToArray());
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => LineRangeLocator.Locate(source, 0, null));
-        Assert.Throws<ArgumentOutOfRangeException>(() => LineRangeLocator.Locate(source, 3, 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LineRangeLocator.Locate(source, 0, null, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Throws<ArgumentOutOfRangeException>(() => LineRangeLocator.Locate(source, 3, 2, cancellationToken: TestContext.Current.CancellationToken));
     }
 }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
 using Argonaut.Ui.ViewModels;
+using Argonaut.Ui.Documents;
 
 namespace Argonaut.Features.Hex;
 

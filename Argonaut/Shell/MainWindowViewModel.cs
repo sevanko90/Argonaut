@@ -261,8 +261,12 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         var exportActions = exporter is not null && pickCopyDestination is not null && launcher is not null
             ? new DocumentExport(exporter, pickCopyDestination, launcher, log ?? NullDiagnosticLog.Instance)
             : null;
+        var exportDestination = pickCopyDestination is not null
+            ? new PickedFileExport(pickCopyDestination, log ?? NullDiagnosticLog.Instance)
+            : null;
         var views = documentLoader is null
-            ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions)
+            ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions,
+                exportDestination: exportDestination)
             : null;
         this.documentLoader = documentLoader ?? views!.LoadAsync;
         this.hostedDocumentLoader = hostedDocumentLoader ?? (views is null ? null : views.LoadHostedAsync);
@@ -349,12 +353,12 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
 
     /// <summary>
     /// Counts the line endings of the input now adopted, unless they were already counted for this
-    /// very origin. Only a single input has them; a comparison of two shows none, and neither does
-    /// the hex view, which shows bytes, not lines - switching to a text view counts them then.
+    /// very origin. Only a single input has them; a comparison of two shows none, and neither do
+    /// the hex and image views, which show no lines - switching to a text view counts them then.
     /// </summary>
     private void DetectLineEndingsOfInput()
     {
-        var origin = this.ownedOrigins.Count == 1 && currentKind != FileTypeDetector.FileKind.Hex ? this.ownedOrigins[0] : null;
+        var origin = this.ownedOrigins.Count == 1 && currentKind is not (FileTypeDetector.FileKind.Hex or FileTypeDetector.FileKind.Image) ? this.ownedOrigins[0] : null;
         if (ReferenceEquals(origin, this.lineEndingsOrigin))
             return;
 

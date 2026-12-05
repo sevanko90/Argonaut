@@ -1,8 +1,10 @@
 using Argonaut.Ui.Rows;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Rows;
 
@@ -54,46 +56,34 @@ public sealed class RowSurfaceTests
         }
     }
 
-    private static async Task PumpAsync()
+    private static async Task With(Func<LazySurface, Border, Window, Task> body)
     {
-        await Task.Delay(30);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static Task With(Func<LazySurface, Border, Window, Task> body)
-    {
-        var session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RowSurfaceTests).Assembly);
-        return session.Dispatch(async () =>
+        var surface = new LazySurface();
+        var neighbour = new Border { Height = 20 };
+        var panel = new DockPanel();
+        DockPanel.SetDock(neighbour, Avalonia.Controls.Dock.Bottom);
+        panel.Children.Add(neighbour);
+        panel.Children.Add(surface);
+        var window = new Window { Width = 400, Height = 300, Content = panel };
+        try
         {
-            var surface = new LazySurface();
-            var neighbour = new Border { Height = 20 };
-            var panel = new DockPanel();
-            DockPanel.SetDock(neighbour, Avalonia.Controls.Dock.Bottom);
-            panel.Children.Add(neighbour);
-            panel.Children.Add(surface);
-            var window = new Window { Width = 400, Height = 300, Content = panel };
-            try
-            {
-                window.Show();
-                await PumpAsync();
-                window.UpdateLayout();
-                window.CaptureRenderedFrame();
-                await body(surface, neighbour, window);
-            }
-            finally
-            {
-                window.Close();
-            }
-
-            return true;
-        }, CancellationToken.None);
+            window.Show();
+            await PumpAsync();
+            window.UpdateLayout();
+            window.CaptureRenderedFrame();
+            await body(surface, neighbour, window);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     /// <summary>Without the guard, this is the crash itself: Avalonia throws "Visual was invalidated
     /// during the render pass" out of the frame. Whether the redraw then lands is not asserted by
     /// counting frames, which the headless compositor coalesces depending on what else ran; the
     /// deferral itself is what the next test pins down.</summary>
-    [Fact]
+    [AvaloniaFact]
     public Task ARedrawAskedForMidRender_DoesNotFailThePass() => With(async (surface, _, window) =>
     {
         bool painted = false;
@@ -109,7 +99,7 @@ public sealed class RowSurfaceTests
         Assert.True(painted);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task ANotificationRaisedMidRender_ArrivesOnceThePassHasUnwound() => With(async (surface, neighbour, window) =>
     {
         bool arrived = false;
@@ -134,7 +124,7 @@ public sealed class RowSurfaceTests
         Assert.Equal(500, surface.WidestRowWidth);
     });
 
-    [Fact]
+    [AvaloniaFact]
     public Task OutsideARenderPass_ItActsAtOnce() => With((surface, _, _) =>
     {
         bool ran = false;

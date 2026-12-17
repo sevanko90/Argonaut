@@ -236,8 +236,10 @@
                             IsVisible="{Binding IsFileOpen}">
                     <Border Classes="toolseparator"
                             IsVisible="{Binding CurrentDocument.Toolbar, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+                    <!-- Only beside a request's response; elsewhere Ctrl+L / Cmd+L still starts one. -->
                     <Button x:Name="NewRequestButton"
                             Classes="tool icononly"
+                            IsVisible="{Binding IsRequestPaneVisible}"
                             Click="OnNewRequest"
                             ToolTip.Tip="New request (Ctrl+L / Cmd+L)">
                         <icons:LucideIcon Data="{StaticResource Icon.Request}" />
@@ -285,6 +287,7 @@
                                 <Binding Path="IsFindAvailable" />
                                 <MultiBinding Converter="{x:Static BoolConverters.Or}">
                                     <Binding Path="CurrentDocument.Toolbar" Converter="{x:Static ObjectConverters.IsNotNull}" FallbackValue="False" />
+                                    <Binding Path="IsRequestPaneVisible" />
                                     <Binding Path="CanCompare" />
                                     <Binding Path="IsSaveAvailable" />
                                 </MultiBinding>

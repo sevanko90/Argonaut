@@ -373,7 +373,10 @@ public sealed class MainWindowViewModelTests : IDisposable
     public async Task ASavedFileThatIsGone_OffersToRemoveIt_AndKeepsItOtherwise()
     {
         string path = WriteJsonFile();
-        var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }));
+        // A real count may still hold the file when the close returns (it stops, unjoined), and
+        // Windows refuses to delete a file that is open.
+        var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }),
+            lineEndings: new FakeLineEndingDetector());
         await vm.OpenPathAsync(path);
         await vm.CloseFileAsync();
         File.Delete(path);

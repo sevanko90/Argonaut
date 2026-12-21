@@ -79,13 +79,15 @@ public partial class MainWindow : Window
     /// <param name="responseDownloader">Sends requests; null offers the request pane but cannot
     /// send.</param>
     /// <param name="responseStore">Keeps saved requests' last responses; null keeps none.</param>
+    /// <param name="decodedFiles">Where a file's unescaped text is written; null unescapes pastes only.</param>
     /// <param name="launcher">Opens folders and links - About, Notices and the views' value hints;
     /// null takes this build's own
     /// (see <see cref="SystemLaunchers.ForThisBuild"/>).</param>
     public MainWindow(ISettingsStore settings, JsonSchemaCatalog schemaCatalog, IDiagnosticLog log, Action? openLogFolder = null,
         IConfigLocationSource? configLocations = null, IRecipeStore? recipes = null, ISystemLauncher? launcher = null,
         ISettingsSealer? settingsSealer = null, IFileAccess? fileAccess = null, ResponseDownloader? responseDownloader = null,
-        ResponseStore? responseStore = null, IOriginExporter? exporter = null, IStructDefinitionStore? structDefinitions = null)
+        ResponseStore? responseStore = null, IOriginExporter? exporter = null, IStructDefinitionStore? structDefinitions = null,
+        DecodedFileStore? decodedFiles = null)
     {
         InitializeComponent();
 
@@ -124,6 +126,7 @@ public partial class MainWindow : Window
             fileAccess: fileAccess,
             responseDownloader: responseDownloader,
             responseStore: responseStore,
+            decodedFiles: decodedFiles,
             pickCopyDestination: PickCopyDestinationAsync,
             exporter: exporter,
             configLocations: configLocations,
@@ -730,6 +733,9 @@ public partial class MainWindow : Window
         this.closeAgreed = true;
         Close();
     }
+
+    private void OnToggleEscaped(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => _ = viewModel.ToggleEscapedAsync();
 
     private void OnOpenWholeFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
         => _ = viewModel.OpenWholeFileAsync();

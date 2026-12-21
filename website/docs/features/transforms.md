@@ -5,7 +5,11 @@ one step. Undo gives it back.
 
 ## Encode and decode
 
-Encode or decode the document as a **JSON string**, **URL** encoding, **Base64** or **Base64 URL**.
+Encode or decode the document as an **Escaped string**, **URL** encoding, **Base64** or **Base64 URL**.
+An escaped string uses the backslash escapes of a JSON string (RFC 8259) - `\"`, `\\`, `\n`,
+`\uXXXX` - and works on any text: decode XML or JSON copied out of a log where every quote reads
+`\"`. Escaped text that is a whole file or paste is already unescaped when it opens - see
+[Escaped text](../guide/opening.md#escaped-text).
 Choose **Each line separately** to treat every line as its own value - a list of encoded IDs, say.
 
 ## Recipes

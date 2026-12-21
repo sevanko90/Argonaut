@@ -66,6 +66,24 @@ public sealed class RawToolbarTransformMenuTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task EscapedString_DecodesAQuotedLogPayload_AndSaysItIsJsonEscaping()
+    {
+        var (vm, toolbar, window) = await ShownAsync("<order id=\\\"5\\\"/>");
+        using var _ = vm;
+        var menu = Open(toolbar, window);
+
+        var decode = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Decode");
+        var item = decode.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Escaped string");
+        Assert.Contains("RFC 8259", ToolTip.GetTip(item) as string);
+
+        item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await WaitAsync(() => !vm.IsTransforming && DocumentText(vm) != "<order id=\\\"5\\\"/>");
+
+        Assert.Equal("<order id=\"5\"/>", DocumentText(vm));
+        window.Close();
+    }
+
     private static async Task<(RawViewModel Vm, RawToolbarView Toolbar, Window Window)> ShownAsync(string content)
     {
         var store = new RecipeFolderStore(RecipeFolderStore.BundledDirectoryBesideApp,

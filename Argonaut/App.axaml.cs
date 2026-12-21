@@ -6,6 +6,7 @@ using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform.Storage;
+using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Locations;
 using Argonaut.Engine.Logging;
 using Argonaut.Engine.Saving;
@@ -86,7 +87,8 @@ public partial class App : Application
                 new ResponseDownloader(new HttpClientFetcher(new System.Net.Http.HttpClient()), AppDataPaths.ResponsesDirectory),
                 new ResponseStore(AppDataPaths.ResponsesDirectory),
                 OpenedCopies(),
-                structDefinitions);
+                structDefinitions,
+                new DecodedFileStore(AppDataPaths.UnescapedDirectory));
             mainWindow = window;
             desktop.MainWindow = window;
 

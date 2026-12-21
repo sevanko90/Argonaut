@@ -41,6 +41,17 @@
     XPaths worth trying are printed when it is written. Only written when --xml is passed, never
     by a bare run, to spare the disk.
 
+  - escaped-json-sample-50mb.txt, escaped-xml-sample-50mb.txt and escaped-xml-sample-<N>gb.txt:
+    text of the kind a log server stores - a payload as one backslash-escaped string (JSON
+    string escapes, RFC 8259), which Argonaut opens unescaped. The JSON one is
+    valid-sample-50mb.json escaped and wrapped in quotes, so its own escaped quotes, backslashes and unicode escapes come out
+    doubled and must decode to single ones. The XML ones are CityGML cut at a member boundary
+    (so the decoded text is well-formed), escaped with no wrapping quotes, with Windows paths and
+    CDATA in them so escaped backslashes are exercised. The 50MB pair is written by --escaped; the multi-GB XML
+    one by --escaped-gb N (default 2), for the progress bar, cancelling a decode and the temp
+    file's disk use. Neither is ever written by a bare run. Each is escaped a chunk at a time,
+    so memory stays flat.
+
   - huge-sample-<N>gb.ndjson: 100GB of NDJSON by default (size set by --huge-gb), far past any laptop's
     RAM, for stress-testing indexing, scrolling, search and memory use on a file that cannot be
     held in memory. Two needle lines - at 50% and near the end - give search and go-to something
@@ -48,7 +59,8 @@
     by a bare run, and refused when the disk would be left with less than 10GB free.
 
 Run with no arguments to generate the first five. Pass --corrupt, --valid, --geojson, --wide,
---ini or --yaml to generate just one, --xml for the 500MB CityGML file, or --huge for the 100GB file - the 4GB corrupt file takes minutes, so the others alone are handy for
+--ini or --yaml to generate just one, --xml for the 500MB CityGML file, --escaped or --escaped-gb
+for the escaped files, or --huge for the 100GB file - the 4GB corrupt file takes minutes, so the others alone are handy for
 quick UI iteration.
 """
 import argparse, base64, datetime, json, math, os, random, shutil, time
@@ -68,6 +80,12 @@ YAML_SERVICES = 1_500
 XML_OUT = os.path.join(OUT_DIR, "citygml-sample-500mb.xml")
 XML_TARGET = 500 * 1024**2
 XML_LONG_POSLIST_POINTS = 600_000   # about 20MB of coordinates in one text node
+
+ESCAPED_JSON_OUT = os.path.join(OUT_DIR, "escaped-json-sample-50mb.txt")
+ESCAPED_XML_OUT = os.path.join(OUT_DIR, "escaped-xml-sample-50mb.txt")
+ESCAPED_XML_TARGET = 50 * 1024**2
+ESCAPED_DEFAULT_GB = 2
+ESCAPE_CHUNK_CHARS = 1024 * 1024
 
 HUGE_DEFAULT_GB = 100
 HUGE_TEMPLATE_LINES = 40_000
@@ -981,7 +999,7 @@ def _cg_appearance(rng, n, targets, pad):
             f'{pad}</app:appearanceMember>\n')
 
 
-def make_citygml_sample():
+def make_citygml_sample(out=XML_OUT, target=XML_TARGET, escaped=False):
     """A CityGML 2.0 city model of about 500MB, for the XML view. Its own seeded Random, so it
     never shifts the other files' shared stream.
 
@@ -995,6 +1013,11 @@ def make_citygml_sample():
     Energy ADE), the same element spelled under a default namespace, self-closing elements, and
     one text node of tens of MB. Mixed content and a DOCTYPE are not CityGML, so they are left
     to unit tests.
+
+    With escaped=True the text is written as one backslash-escaped string with no wrapping
+    quotes, as a log server stores it, and a Windows path and a CDATA section with backslashes
+    follow each district comment. It stops at a member boundary once `target` characters are
+    written, so the text it decodes to is a well-formed document of about that size.
     """
     start = time.time()
     rng = random.Random(2027)
@@ -1004,10 +1027,10 @@ def make_citygml_sample():
     notes = {}
     appearance_targets = []
 
-    with open(XML_OUT, "w", encoding="utf-8", newline="\n", buffering=4 * 1024 * 1024) as f:
+    with open(out, "w", encoding="utf-8", newline="\n", buffering=4 * 1024 * 1024) as f:
         def put(text):
             nonlocal written
-            f.write(text)
+            f.write(_escape_chunk(text) if escaped else text)
             written += len(text)
 
         put('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n')
@@ -1029,13 +1052,16 @@ def make_citygml_sample():
 
         i = 0
         relief_written = False
-        while written < XML_TARGET:
+        while written < target:
             if i % 500 == 0:
                 put(f'{pad}<!-- district {i // 500 + 1} -->\n')
+                if escaped:
+                    put(f'{pad}<?argonaut-source path="C:\\data\\Berlin\\tiles\\{i // 500 + 1:04d}.gml"?>\n')
+                    put(f'{pad}<gml:description><![CDATA[Imported from C:\\data\\Berlin & "quoted" <raw> text]]></gml:description>\n')
             if i % 1000 == 999:
                 put(f'{pad}<?argonaut-checkpoint member="{members + 1}"?>\n')
 
-            if not relief_written and written >= XML_TARGET // 3:
+            if not relief_written and written >= target // 3:
                 body = _cg_relief(rng, pad + "  ", XML_LONG_POSLIST_POINTS)
                 relief_written = True
                 notes["long posList"] = (members + 1, "dem:ReliefFeature/dem:reliefComponent/dem:BreaklineRelief/"
@@ -1069,13 +1095,50 @@ def make_citygml_sample():
         put('</core:CityModel>\n')
         put('<!-- end of model -->\n')
 
-    size = os.path.getsize(XML_OUT)
+    size = os.path.getsize(out)
     print(f"DONE: CityGML sample ~{size / 1024**2:.1f} MiB, {members:,} city objects, "
-          f"{(len(appearance_targets) + 7) // 8:,} appearances -> {XML_OUT}  ({time.time() - start:.1f}s)")
+          f"{(len(appearance_targets) + 7) // 8:,} appearances -> {out}  ({time.time() - start:.1f}s)")
     print("  XPaths worth typing into the path bar:")
     for label, (member, rest) in notes.items():
         path = f"/core:CityModel/core:cityObjectMember[{member}]" + (f"/{rest}" if rest else "")
         print(f"    {path}   {label}", flush=True)
+
+
+# ---------------------------------------------------------------------------
+# Escaped samples
+# ---------------------------------------------------------------------------
+
+def _escape_chunk(text):
+    """The body of a JSON string for `text` - what a log server writes - without its quotes.
+    Non-ASCII stays as UTF-8, as it does there; control characters and quotes are escaped."""
+    return json.dumps(text, ensure_ascii=False)[1:-1]
+
+
+def make_escaped_json_sample():
+    """valid-sample-50mb.json as one escaped string wrapped in quotes. Its own escapes come out
+    doubled, so a decode that strips them rather than undoing one level shows at once."""
+    start = time.time()
+    if not os.path.exists(VALID_OUT):
+        make_valid_sample()
+
+    with open(VALID_OUT, "r", encoding="utf-8", newline="") as source, \
+            open(ESCAPED_JSON_OUT, "w", encoding="utf-8", newline="\n", buffering=4 * 1024 * 1024) as out:
+        out.write('"')
+        while chunk := source.read(ESCAPE_CHUNK_CHARS):
+            out.write(_escape_chunk(chunk))
+        out.write('"')
+
+    print(f"DONE: escaped JSON sample ~{os.path.getsize(ESCAPED_JSON_OUT) / 1024**2:.1f} MiB "
+          f"-> {ESCAPED_JSON_OUT}  ({time.time() - start:.1f}s)", flush=True)
+
+
+def make_escaped_xml_sample():
+    make_citygml_sample(ESCAPED_XML_OUT, ESCAPED_XML_TARGET, escaped=True)
+
+
+def make_escaped_xml_gb_sample(gb):
+    out = os.path.join(OUT_DIR, f"escaped-xml-sample-{gb:g}gb.txt")
+    make_citygml_sample(out, int(gb * 1024**3), escaped=True)
 
 
 def _huge_template():
@@ -1167,6 +1230,11 @@ def main():
     parser.add_argument("--yaml", action="store_true", help="generate only the ~1MB YAML config file")
     parser.add_argument("--xml", action="store_true",
                         help="generate the ~500MB CityGML XML file (never part of a bare run)")
+    parser.add_argument("--escaped", action="store_true",
+                        help="generate the two 50MB escaped-string files (never part of a bare run)")
+    parser.add_argument("--escaped-gb", type=float, nargs="?", const=ESCAPED_DEFAULT_GB, default=None, metavar="GB",
+                        help=f"generate the multi-GB escaped XML file, GiB as given (default {ESCAPED_DEFAULT_GB}; "
+                             "never part of a bare run)")
     parser.add_argument("--huge", action="store_true",
                         help="generate the 100GB NDJSON stress file (never part of a bare run)")
     parser.add_argument("--huge-gb", type=float, default=HUGE_DEFAULT_GB, metavar="GB",
@@ -1182,6 +1250,16 @@ def main():
     if args.xml:
         os.makedirs(OUT_DIR, exist_ok=True)
         make_citygml_sample()
+        if not (args.corrupt or args.valid or args.geojson or args.wide or args.ini or args.yaml):
+            return
+
+    if args.escaped or args.escaped_gb is not None:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        if args.escaped:
+            make_escaped_json_sample()
+            make_escaped_xml_sample()
+        if args.escaped_gb is not None:
+            make_escaped_xml_gb_sample(args.escaped_gb)
         if not (args.corrupt or args.valid or args.geojson or args.wide or args.ini or args.yaml):
             return
 

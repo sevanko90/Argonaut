@@ -25,6 +25,7 @@ using Argonaut.Features.Json.ArrayTable;
 using Argonaut.Features.Json.Diff;
 using Argonaut.Shell.CommandLine;
 using Argonaut.Shell.Dialogs;
+using Argonaut.Shell.Escaped;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Documents.Numbering;
@@ -73,6 +74,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
 
     /// <summary>What a pasted document is called, since it has no file name.</summary>
     private const string PastedDocumentName = "Pasted text";
+    private const string UnescapedSuffix = " (unescaped)";
 
     private const string NewDocumentName = "Untitled";
 
@@ -89,6 +91,9 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     private readonly IFileAccess fileAccess;
     private readonly ResponseDownloader? responseDownloader;
     private readonly ResponseStore? responseStore;
+
+    // Where a file's unescaped text is written; null decodes only what is pasted.
+    private readonly DecodedFileStore? decodedFiles;
     private readonly RawViewSettings rawViewSettings;
     private RequestEditorViewModel? requestEditor;
 
@@ -131,6 +136,15 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     // Raw re-downloading a URL or re-materialising a paste. Released by AdoptOrigins when the
     // input actually changes; see IByteOrigin.
     private readonly List<IByteOrigin> ownedOrigins = new();
+
+    // When the input is an escaped string: the original and its unescaped text, both held so the
+    // toolbar can swap between them. One of them is in ownedOrigins; the other waits here.
+    // incomingEscaped is the pair an open is publishing, taken up by AdoptOrigins.
+    private EscapedInput? escapedInput;
+    private EscapedInput? incomingEscaped;
+
+    // Stops the decode of an escaped input, while there is one.
+    private CancellationTokenSource? unescapeStopping;
 
     private readonly LineNumberingPreference lineNumbers;
 
@@ -234,8 +248,10 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         Func<FileTypeDetector.FileKind, IByteOrigin, Task<IDocumentViewModel>>? hostedDocumentLoader = null,
         ResponseStore? responseStore = null,
         Func<string, Task<string?>>? pickCopyDestination = null,
-        IOriginExporter? exporter = null)
+        IOriginExporter? exporter = null,
+        DecodedFileStore? decodedFiles = null)
     {
+        this.decodedFiles = decodedFiles;
         this.responseStore = responseStore;
         this.pickCopyDestination = pickCopyDestination;
         this.launcher = launcher;
@@ -248,6 +264,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         this.savedSources = new SavedSourceStore(settings.Get<SavedSourcesBlock>(), settingsSealer);
 
         // Before anything downloads: whatever no saved request keeps is a crash's leftovers.
+        decodedFiles?.Sweep();
         responseStore?.Sweep(this.savedSources.KeptResponses.Select(static k => k.FileName).ToHashSet());
         this.jsonViewSettings = settings.Get<JsonViewSettings>();
         this.configLocations = configLocations;
@@ -1802,22 +1819,59 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
             CloseRequestPane();
 
         var requestId = BeginOpenRequest();
-        string name = origin.LocationText();
 
         FileTypeDetector.FileKind fileType;
+        EscapedInput? escaped = null;
         try
         {
-            fileType = view ?? FileTypeDetector.DetectFileType(origin);
+            if (view is { } given)
+            {
+                fileType = given;
+            }
+            else if (CanBeUnescaped(origin, fromRequest))
+            {
+                // Before the kind is settled: an escaped document reads as the XML or JSON it
+                // holds, and would fail to parse as that.
+                var content = FileTypeDetector.DetectContent(origin);
+                fileType = content.Kind;
+                if (content.IsEscaped)
+                {
+                    // Not unescaped (stopped, or a bad escape further in): the text as it is,
+                    // in the raw view - read as the XML or JSON it holds, it would fail to parse.
+                    escaped = await UnescapeAsync(origin, content.Kind);
+                    if (escaped is null)
+                        fileType = FileTypeDetector.FileKind.Unidentified;
+                }
+            }
+            else
+            {
+                fileType = FileTypeDetector.DetectFileType(origin);
+            }
         }
         catch (Exception ex)
         {
             this.log.Write($"OpenOrigin: DetectFileType threw: {ex}");
             ToastService.Show(CouldNotRead(origin.DisplayName, ex));
-            origin.Dispose();
+            if (escaped is not null)
+                escaped.Dispose();
+            else
+                origin.Dispose();
             return;
         }
 
-        this.log.Write($"OpenOrigin: name='{name}', fileType={fileType}");
+        // A newer open took over while the text was being unescaped.
+        if (!openRequest.IsCurrent(requestId))
+        {
+            if (escaped is not null)
+                escaped.Dispose();
+            else
+                origin.Dispose();
+            return;
+        }
+
+        var shown = escaped?.Unescaped ?? origin;
+        string name = shown.LocationText();
+        this.log.Write($"OpenOrigin: name='{name}', fileType={fileType}, escaped={escaped is not null}");
 
         // UI hygiene and defence in depth (see the remark in OpenDiffAsync) - the outgoing
         // document's own source scope is what actually stops a live search before the content
@@ -1826,7 +1880,161 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         FindBarResetRequested?.Invoke();
         StatusText = $"Indexing {name}…";
 
-        await LoadAndPublishAsync(fileType, origin, requestId, addToRecents);
+        this.incomingEscaped = escaped;
+        await LoadAndPublishAsync(fileType, shown, requestId, addToRecents && escaped is null);
+
+        if (escaped is not null)
+            FinishUnescapedOpen(escaped, addToRecents);
+    }
+
+    /// <summary>Whether an open that did not name a view looks for escapes: a file or a paste -
+    /// not a response, an excerpt, a diff side, or a value the app decoded itself.</summary>
+    private static bool CanBeUnescaped(IByteOrigin origin, bool fromRequest)
+        => !fromRequest && origin is FileByteOrigin or MemoryByteOrigin { StartsEditable: true };
+
+    /// <summary>
+    /// Decodes an escaped input on the background, under the progress bar - which is also where
+    /// it is stopped. A paste decodes into a new array and a file into a temp file of the app's
+    /// own. Null when it did not decode: the user stopped it, the text has an escape that is not
+    /// valid (said in a toast), or there is nowhere to put a file's text - and the caller opens
+    /// the original as it is.
+    /// </summary>
+    private async Task<EscapedInput?> UnescapeAsync(IByteOrigin original, FileTypeDetector.FileKind kind)
+    {
+        if (original is not MemoryByteOrigin && this.decodedFiles is null)
+            return null;
+
+        string name = original.DisplayName + UnescapedSuffix;
+        using var stopping = new CancellationTokenSource();
+        this.unescapeStopping = stopping;
+        var progress = this.progressBoard.Begin($"Unescaping {original.DisplayName}", stopping.Cancel);
+        StatusText = $"Unescaping {original.DisplayName}…";
+        try
+        {
+            IByteOrigin unescaped;
+            if (original is MemoryByteOrigin paste)
+            {
+                byte[] bytes = await Task.Run(() =>
+                {
+                    var source = original.Open();
+                    try
+                    {
+                        var output = new MemoryStream(checked((int)source.AvailableLength));
+                        EscapedDecoder.Decode(source, output, progress, stopping.Token);
+                        return output.ToArray();
+                    }
+                    finally
+                    {
+                        source.Release();
+                    }
+                });
+                unescaped = new MemoryByteOrigin(bytes, name, paste.StartsEditable);
+            }
+            else
+            {
+                unescaped = await this.decodedFiles!.DecodeAsync(original, name, progress, stopping.Token);
+            }
+
+            return new EscapedInput(original, unescaped, kind);
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (TransformException ex)
+        {
+            ToastService.Show($"Couldn't unescape {original.DisplayName}: {ex.Message} Opened as it is.");
+            return null;
+        }
+        catch (IOException ex)
+        {
+            this.log.Write($"Unescape: writing the text threw: {ex}");
+            ToastService.Show($"Couldn't unescape {original.DisplayName}: {ex.Message} Opened as it is.");
+            return null;
+        }
+        finally
+        {
+            progress.Finish();
+            if (ReferenceEquals(this.unescapeStopping, stopping))
+                this.unescapeStopping = null;
+        }
+    }
+
+    /// <summary>What follows an escaped input's publish: if it was not taken up (the load failed
+    /// or a newer open won) both origins are let go; if it was, the file is remembered by the
+    /// original's place and the user is told what they are looking at.</summary>
+    private void FinishUnescapedOpen(EscapedInput escaped, bool addToRecents)
+    {
+        if (ReferenceEquals(this.incomingEscaped, escaped))
+            this.incomingEscaped = null;
+
+        if (!ReferenceEquals(this.escapedInput, escaped))
+        {
+            escaped.Dispose();
+            return;
+        }
+
+        // The unescaped text has no place of its own; the file it came from is what is remembered.
+        if (addToRecents && escaped.Original.Locator is { } locator)
+        {
+            savedSources.Touch(Rememberable(locator));
+            ReloadSavedSources();
+        }
+
+        ToastService.Show("Opened unescaped", new ToastAction("Show original", () => _ = ShowEscapedFormAsync(unescaped: false)));
+    }
+
+    /// <summary>True while the open input was an escaped string - the toolbar's Original /
+    /// Unescaped switch is there.</summary>
+    public bool IsEscapedInput => this.escapedInput is not null;
+
+    /// <summary>True while the unescaped text is the one on screen.</summary>
+    public bool IsShowingUnescaped => this.escapedInput is { } pair && this.ownedOrigins.Count > 0
+        && ReferenceEquals(this.ownedOrigins[0], pair.Unescaped);
+
+    /// <summary>What the switch says is on screen.</summary>
+    public string EscapedToggleLabel => IsShowingUnescaped ? "Unescaped" : "Original";
+
+    public string EscapedToggleToolTip => IsShowingUnescaped
+        ? "Showing the text with its backslash escapes removed. Click to show the original."
+        : "Showing the original escaped text. Click to show it unescaped.";
+
+    /// <summary>Swaps the open document between the original and its unescaped text.</summary>
+    public Task ToggleEscapedAsync() => ShowEscapedFormAsync(unescaped: !IsShowingUnescaped);
+
+    /// <summary>
+    /// Shows the unescaped text or the original of an escaped input, over the origin already held
+    /// - nothing is decoded again. The unescaped text opens in the kind it was detected as; the
+    /// original in the raw view, since what it holds is text with escapes in it, not the
+    /// document they stand for.
+    /// </summary>
+    public async Task ShowEscapedFormAsync(bool unescaped)
+    {
+        if (this.escapedInput is not { } pair || this.ownedOrigins.Count == 0)
+            return;
+
+        var target = unescaped ? pair.Unescaped : pair.Original;
+        if (ReferenceEquals(this.ownedOrigins[0], target))
+            return;
+
+        if (RefusedWhileSaving() || !await ResolveUnsavedChangesAsync(
+                unescaped ? "showing the unescaped text" : "showing the original", includeRequest: false))
+            return;
+
+        // A save the user just chose may have ended the pair, or already put it on show.
+        if (!ReferenceEquals(this.escapedInput, pair) || this.ownedOrigins.Count == 0 || ReferenceEquals(this.ownedOrigins[0], target))
+            return;
+
+        var kind = unescaped ? pair.UnescapedKind : FileTypeDetector.FileKind.Unidentified;
+        var requestId = BeginOpenRequest();
+        DetachFind();
+        FindBarResetRequested?.Invoke();
+        StatusText = $"Indexing {target.LocationText()}…";
+
+        this.incomingEscaped = pair;
+        await LoadAndPublishAsync(kind, target, requestId, addToRecents: false);
+        if (ReferenceEquals(this.incomingEscaped, pair))
+            this.incomingEscaped = null;
     }
 
     /// <summary>
@@ -2087,9 +2295,34 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         if (this.lineEndingsOrigin is { } counted && Array.IndexOf(origins, counted) < 0)
             StopLineEndingDetection();
 
+        // An escaped input holds two origins though one is on show: both stay while either is
+        // adopted, and both go when the input changes.
+        if (this.incomingEscaped is { } incoming && origins.Any(incoming.Contains))
+        {
+            this.escapedInput = incoming;
+            this.incomingEscaped = null;
+        }
+
+        var pair = this.escapedInput;
+        bool pairKept = pair is not null && origins.Any(pair.Contains);
+        if (pair is not null && !pairKept)
+        {
+            this.escapedInput = null;
+
+            // The origin on show is released with the others below; the one waiting is not.
+            foreach (var waiting in new[] { pair.Original, pair.Unescaped })
+            {
+                if (!this.ownedOrigins.Contains(waiting))
+                {
+                    try { waiting.Dispose(); }
+                    catch (Exception ex) { this.log.Write($"AdoptOrigins: dispose threw: {ex}"); }
+                }
+            }
+        }
+
         foreach (var owned in this.ownedOrigins)
         {
-            if (Array.IndexOf(origins, owned) >= 0)
+            if (Array.IndexOf(origins, owned) >= 0 || (pairKept && pair!.Contains(owned)))
                 continue;
 
             try { owned.Dispose(); }
@@ -2112,6 +2345,10 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         OnPropertyChanged(nameof(ExcerptSourceNumberingLabel));
         OnPropertyChanged(nameof(HeaderTitle));
         OnPropertyChanged(nameof(InputTitle));
+        OnPropertyChanged(nameof(IsEscapedInput));
+        OnPropertyChanged(nameof(IsShowingUnescaped));
+        OnPropertyChanged(nameof(EscapedToggleLabel));
+        OnPropertyChanged(nameof(EscapedToggleToolTip));
     }
 
     private void SetCurrentDocument(IDocumentViewModel? document, string? path, FileTypeDetector.FileKind kind = FileTypeDetector.FileKind.Unknown)
@@ -2661,6 +2898,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     {
         locatingLines?.Cancel();
         locatingLines = null;
+        unescapeStopping?.Cancel();
         return openRequest.Begin();
     }
 

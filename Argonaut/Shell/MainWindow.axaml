@@ -160,7 +160,7 @@
                     </Border>
                     <!-- Left-aligned, so the close button sits right after the name rather than at
                          the far end of the column, and the name's star column truncates it. -->
-                    <Grid ColumnDefinitions="*,Auto,Auto" HorizontalAlignment="Left">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" HorizontalAlignment="Left">
                         <TextBlock Text="{Binding InputTitle}"
                                    IsVisible="{Binding HasInput}"
                                    IsHitTestVisible="False"
@@ -219,6 +219,17 @@
                                     </StackPanel>
                                 </Flyout>
                             </Button.Flyout>
+                        </Button>
+                        <!-- An escaped string's switch: the unescaped text it opened as, or the
+                             original, one click apart. -->
+                        <Button Grid.Column="3"
+                                x:Name="EscapedToggleButton"
+                                Classes="tool excerptchip"
+                                IsVisible="{Binding IsEscapedInput}"
+                                Click="OnToggleEscaped"
+                                Margin="8,0,0,0"
+                                ToolTip.Tip="{Binding EscapedToggleToolTip}">
+                            <TextBlock Text="{Binding EscapedToggleLabel}" Classes="toolvalue" />
                         </Button>
                     </Grid>
                 </DockPanel>

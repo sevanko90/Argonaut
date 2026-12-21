@@ -13,12 +13,15 @@ namespace Argonaut.Features.Raw;
 
 public partial class RawToolbarView : UserControl
 {
-    private static readonly (TextCodec Codec, string Name)[] Codecs =
+    /// <summary>The codecs by what they do to any text, not by a format: an escaped string is as
+    /// often XML or a log payload as it is JSON.</summary>
+    private static readonly (TextCodec Codec, string Name, string? Tip)[] Codecs =
     [
-        (TextCodec.JsonString, "JSON string"),
-        (TextCodec.Url, "URL"),
-        (TextCodec.Base64, "Base64"),
-        (TextCodec.Base64Url, "Base64 (URL-safe)"),
+        (TextCodec.JsonString, "Escaped string",
+            "Backslash escapes (\\\", \\\\, \\n, \\uXXXX) as a JSON string writes them - RFC 8259. Works on any text, such as XML or JSON from a log."),
+        (TextCodec.Url, "URL", null),
+        (TextCodec.Base64, "Base64", null),
+        (TextCodec.Base64Url, "Base64 (URL-safe)", null),
     ];
 
     public RawToolbarView()
@@ -108,8 +111,13 @@ public partial class RawToolbarView : UserControl
     private static MenuItem CodecMenu(string header, RawTransformMenuViewModel transforms, TransformDirection direction)
     {
         var menu = new MenuItem { Header = header };
-        foreach (var (codec, name) in Codecs)
-            menu.Items.Add(Item(name, () => transforms.ApplyCodecAsync(codec, direction)));
+        foreach (var (codec, name, tip) in Codecs)
+        {
+            var item = Item(name, () => transforms.ApplyCodecAsync(codec, direction));
+            if (tip is not null)
+                ToolTip.SetTip(item, tip);
+            menu.Items.Add(item);
+        }
 
         return menu;
     }

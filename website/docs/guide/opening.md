@@ -21,6 +21,23 @@ If it guesses wrong, or you'd like a different angle on the same bytes, pick ano
 check the file plausibly fits before switching. Switching views on the same file reuses what has
 already been indexed, and keeps your place where it can.
 
+## Escaped text
+
+A file or paste that is one backslash-escaped string - the kind of payload a log server stores,
+with every quote written `\"` - opens **unescaped**, in the view the text inside it calls for: an
+escaped XML document opens in the XML view, escaped JSON in the JSON tree. Argonaut notices by the
+start of the text: escaped quotes and no bare ones, other than one wrapping the whole thing. It uses
+the escapes of a JSON string (RFC 8259), and a wrapping pair of quotes is dropped.
+
+The unescaped text is a separate document, so there is no size limit: a large file is unescaped to
+a temporary file in the background, with progress and a Stop button, and that file is deleted when
+you close it. Stop, or an escape the text cannot be decoded with, opens the original as it is.
+
+An **Unescaped** button appears beside the file name. It swaps to **Original**, the escaped text
+in the text view, and back, without decoding again. The unescaped document is not the file you
+opened, so Save becomes Save As and never writes it over the original; there is no way to save the
+escaped form.
+
 ## Ways in
 
 From the start screen, or the toolbar once a document is open:
@@ -32,7 +49,7 @@ Open file…
 Paste data
 :   The clipboard becomes a document - also <kbd>Ctrl</kbd>+<kbd>V</kbd> /
     <kbd>Cmd</kbd>+<kbd>V</kbd> on the start screen. It's detected by content just like a file, so
-    pasted JSON, NDJSON and CSV land in the right view. There's a 64 MB limit, because a paste has
+    pasted JSON, NDJSON and CSV land in the right view, and [escaped text](#escaped-text) is unescaped. There's a 64 MB limit, because a paste has
     no file to map and is held in memory: save anything larger to a file and open that.
 
 New document

@@ -48,6 +48,10 @@ internal static class AppDataPaths
     /// App Store sandbox always allows.</summary>
     public static string ResponsesDirectory => Path.Combine(Root, "Responses");
 
+    /// <summary>Where a file's unescaped text is written while it is open - cleared at each start
+    /// (<see cref="Argonaut.Engine.Bytes.DecodedFileStore.Sweep"/>).</summary>
+    public static string UnescapedDirectory => Path.Combine(Root, "Unescaped");
+
     /// <summary>Where a document with no file of its own (a response, a paste) is copied so
     /// another app can open it - cleared at each start (<see cref="Saving.OriginExporter.Sweep"/>).</summary>
     public static string OpenedDirectory => Path.Combine(Root, "Opened");

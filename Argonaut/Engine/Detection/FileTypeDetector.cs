@@ -1,8 +1,11 @@
 using System;
 using System.Buffers;
+using System.IO;
+using System.Threading;
 using System.Text;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Images;
+using Argonaut.Engine.Transforms;
 
 namespace Argonaut.Engine.Detection;
 
@@ -82,6 +85,63 @@ public static class FileTypeDetector
         {
             mmap.Release();
         }
+    }
+
+    /// <summary>What a document is: its kind, and whether it is that kind only once unescaped -
+    /// <see cref="IsEscaped"/> - in which case <see cref="Kind"/> is what the decoded text is.</summary>
+    public readonly record struct DetectedContent(bool IsEscaped, FileKind Kind);
+
+    /// <summary>
+    /// <see cref="DetectFileType"/> that first asks whether the document is one backslash-escaped
+    /// string (<see cref="EscapedText"/>) - which has to come before, because an escaped XML
+    /// document starts with <c>&lt;</c> and an escaped JSON one with <c>{</c>, so plain detection
+    /// would call them XML and JSON and the parse would fail. When it is, the start is decoded and
+    /// detected: a structured kind makes it escaped; anything else is left as plain text.
+    /// </summary>
+    public static DetectedContent DetectContent(IByteOrigin origin)
+    {
+        var source = origin.Open();
+        try
+        {
+            if (!IsBinary(origin.MediaType, source) && InnerKindIfEscaped(source) is { } inner)
+                return new DetectedContent(true, inner);
+        }
+        finally
+        {
+            source.Release();
+        }
+
+        return new DetectedContent(false, DetectFileType(origin));
+    }
+
+    private static FileKind? InnerKindIfEscaped(IByteSource source)
+    {
+        long length = source.AvailableLength;
+        int prefixLength = (int)Math.Min(length, EscapedText.PrefixLength);
+        if (prefixLength == 0)
+            return null;
+
+        byte[] prefix = new byte[prefixLength];
+        prefixLength = source.CopyTo(0, prefix);
+        bool whole = prefixLength == length;
+        if (!EscapedText.LooksEscaped(prefix.AsSpan(0, prefixLength), whole))
+            return null;
+
+        var decoded = new MemoryStream(prefixLength);
+        try
+        {
+            EscapedDecoder.Decode(new MemoryByteSource(prefix, 0, prefixLength), decoded, progress: null, CancellationToken.None,
+                inputIsPrefix: !whole);
+        }
+        catch (TransformException)
+        {
+            // An escape JSON does not have - a regex, a path - so this is plain text with a
+            // backslash-quote in it.
+            return null;
+        }
+
+        var kind = Detect(new MemoryByteSource(decoded.GetBuffer(), 0, (int)decoded.Length));
+        return kind is FileKind.Json or FileKind.Ndjson or FileKind.Xml or FileKind.Csv or FileKind.Tsv ? kind : null;
     }
 
     /// <summary>The media type decides when it is decisive; otherwise the first bytes do. The

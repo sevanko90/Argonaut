@@ -1620,6 +1620,10 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         ReloadSavedSources();
     }
 
+    /// <summary>The response the open input came from, or null - whether it is what is on show or
+    /// its unescaped text is.</summary>
+    private HttpResponseOrigin? OpenResponse => (this.escapedInput?.Original ?? this.ownedOrigins.FirstOrDefault()) as HttpResponseOrigin;
+
     private void DeleteResponses(IEnumerable<string> files)
     {
         foreach (string file in files)
@@ -1630,7 +1634,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     /// origin then deletes it when it closes.</summary>
     private void DeleteResponse(string file)
     {
-        if (ownedOrigins.FirstOrDefault() is HttpResponseOrigin { IsKept: true } open && open.ResponseFileName == file)
+        if (OpenResponse is { IsKept: true } open && open.ResponseFileName == file)
         {
             open.ReleaseKept();
             return;
@@ -1828,7 +1832,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
             {
                 fileType = given;
             }
-            else if (CanBeUnescaped(origin, fromRequest))
+            else if (CanBeUnescaped(origin))
             {
                 // Before the kind is settled: an escaped document reads as the XML or JSON it
                 // holds, and would fail to parse as that.
@@ -1887,10 +1891,10 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
             FinishUnescapedOpen(escaped, addToRecents);
     }
 
-    /// <summary>Whether an open that did not name a view looks for escapes: a file or a paste -
-    /// not a response, an excerpt, a diff side, or a value the app decoded itself.</summary>
-    private static bool CanBeUnescaped(IByteOrigin origin, bool fromRequest)
-        => !fromRequest && origin is FileByteOrigin or MemoryByteOrigin { StartsEditable: true };
+    /// <summary>Whether an open that did not name a view looks for escapes: a file, a paste or a
+    /// request's response - not an excerpt, a diff side, or a value the app decoded itself.</summary>
+    private static bool CanBeUnescaped(IByteOrigin origin)
+        => origin is FileByteOrigin or HttpResponseOrigin or MemoryByteOrigin { StartsEditable: true };
 
     /// <summary>
     /// Decodes an escaped input on the background, under the progress bar - which is also where
@@ -2576,13 +2580,23 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
 
         editor.Failure = null;
         await OpenOriginAsync(origin, addToRecents: false, fromRequest: true);
+
+        // It may also have closed while an escaped response was unescaped.
+        if (!ReferenceEquals(requestEditor, editor))
+            return;
+
         editor.Say($"Response from {DateTime.Now:d MMM, HH:mm}");
         RememberSentRequest(editor, request, locator);
         OnPropertyChanged(nameof(IsShowingRequestFailure));
     }
 
-    /// <summary>The pane's Stop: the same as the download's Stop on the progress board.</summary>
-    void IRequestSender.RequestStop() => sendStopping?.Cancel();
+    /// <summary>The pane's Stop: the same as Stop on the progress board, for the download or for
+    /// the unescaping that may follow it.</summary>
+    void IRequestSender.RequestStop()
+    {
+        sendStopping?.Cancel();
+        unescapeStopping?.Cancel();
+    }
 
     /// <summary>
     /// What a successful send saves. A request never saved is saved now - the list keeps what
@@ -2618,7 +2632,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     /// </summary>
     private void KeepOpenResponse(string entryId, RequestEditorViewModel? editor)
     {
-        if (responseStore is null || ownedOrigins.FirstOrDefault() is not HttpResponseOrigin response
+        if (responseStore is null || OpenResponse is not { } response
             || savedSources.Find(entryId)?.Locator is not { } saved || !saved.IsSamePlace(response.Locator))
             return;
 

@@ -23,7 +23,7 @@ already been indexed, and keeps your place where it can.
 
 ## Escaped text
 
-A file or paste that is one backslash-escaped string - the kind of payload a log server stores,
+A file, a paste or a request's response that is one backslash-escaped string - the kind of payload a log server stores,
 with every quote written `\"` - opens **unescaped**, in the view the text inside it calls for: an
 escaped XML document opens in the XML view, escaped JSON in the JSON tree. Argonaut notices by the
 start of the text: escaped quotes and no bare ones, other than one wrapping the whole thing. It uses
@@ -36,7 +36,7 @@ you close it. Stop, or an escape the text cannot be decoded with, opens the orig
 An **Unescaped** button appears beside the file name. It swaps to **Original**, the escaped text
 in the text view, and back, without decoding again. The unescaped document is not the file you
 opened, so Save becomes Save As and never writes it over the original; there is no way to save the
-escaped form.
+escaped form. A request keeps its response as it arrived, and it is unescaped again when you reopen it.
 
 ## Ways in
 

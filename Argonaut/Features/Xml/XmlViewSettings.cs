@@ -27,6 +27,9 @@ public sealed class XmlViewSettings : ISettingsBlock<XmlViewSettings>, ITreeView
 
     /// <summary>Whether the tree draws a faint line down each open container's children.</summary>
     public bool ShowIndentGuides { get; set; }
+
+    /// <summary>Whether each attribute has a row of its own, rather than sharing its start tag's.</summary>
+    public bool AttributesOnOwnLines { get; set; }
 }
 
 [JsonSerializable(typeof(XmlViewSettings))]

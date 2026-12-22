@@ -4,7 +4,7 @@ using System.IO;
 namespace Argonaut.Engine.Bytes;
 
 /// <summary>
-/// The unescaped text of a file too big to hold in memory: a complete file in the app's own
+/// The unescaped text of a file or a response, which may be too big to hold in memory: a complete file in the app's own
 /// folder (<see cref="DecodedFileStore"/>), read the way a file is - mapped, settled from birth.
 ///
 /// It has no locator, never the original's: the text in it is not what the original file holds,

@@ -218,7 +218,6 @@ The XML tree view is built (see "The XML tree" in architecture.md). What remains
 - **A namespace-correct "copy strict XPath"**, resolving prefixes to URIs, for pasting into
   other tools. Paths today are as written and lexical.
 - **Namespace URIs on hover**, which needs the ancestors' declarations read on demand.
-- **Attributes as child rows**, for an element whose start tag is past the display cap.
 - **XSD-labelled rows**, the XML counterpart of the JSON schema gutter.
 - **Decoding non-UTF-8 encodings.** A file declaring another encoding is shown as UTF-8 with a
   status note; UTF-16 is not detected as XML.

@@ -76,6 +76,10 @@ public static class XmlTreePaths
         return segments;
     }
 
+    /// <summary>The segment naming an attribute, under its element's.</summary>
+    public static TreePathSegment AttributeSegment(XmlTreeText text, XmlAttribute attribute)
+        => new("/@" + text.AttributeName(attribute), attribute.Start);
+
     public static string Format(IReadOnlyList<TreePathSegment> segments)
     {
         var path = new StringBuilder();
@@ -101,6 +105,13 @@ public static class XmlTreePaths
 
         for (int s = 0; s < steps.Count; s++)
         {
+            if (steps[s].Kind == XmlPathSyntax.StepKind.Attribute)
+            {
+                return walk.FindAttribute(current!.Value, steps[s].Name!) is { } attribute
+                    ? new TreePathResult(attribute.Start, null)
+                    : new TreePathResult(null, $"No {XmlPathSyntax.FormatStep(steps[s])} found under {XmlPathSyntax.FormatPath(steps, s)}.");
+            }
+
             var found = current is { IsContainer: false }
                 ? null
                 : walk.Find(current, steps[s]);
@@ -404,6 +415,24 @@ public static class XmlTreePaths
             }
 
             return FindNth(parentKind, from, key, need - before);
+        }
+
+        /// <summary>The attribute of <paramref name="node"/> with exactly that name, or null.</summary>
+        public XmlAttribute? FindAttribute(TreeNode node, string name)
+        {
+            if (!IsElement((XmlNodeKind)node.FormatKind))
+                return null;
+
+            byte[] wanted = Encoding.UTF8.GetBytes(name);
+            long position = XmlAttributeScanner.ElementNameEnd(source, node.ValueStart);
+            while (XmlAttributeScanner.TryReadNext(source, ref position, out var attribute))
+            {
+                if (attribute.NameEnd - attribute.Start == wanted.Length
+                    && source.RequireContiguous(attribute.Start, wanted.Length).SequenceEqual(wanted))
+                    return attribute;
+            }
+
+            return null;
         }
 
         private Key KeyOfStep(XmlPathSyntax.Step step)

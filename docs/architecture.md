@@ -528,6 +528,15 @@ The XML view is the same tree machinery with XML's index, reader and painter
   declarations a run style of their own (`TreeRunStyle.Namespace`), drawn muted by
   `XmlTreePalette` so local names lead. `TreeSurface` draws every tree with ligatures and
   contextual alternates off, so a font never turns `-->` into an arrow.
+- **Attribute lines are rows of the view, not nodes of the tree.** The surface draws an
+  `XmlRowSource`, whose `XmlRowCursor` wraps the `TreeCursor` and, with the toolbar's choice on
+  (`XmlViewSettings.AttributesOnOwnLines`), adds a row per attribute under each open element and
+  each leaf. A default `xmlns="..."` stays on the element's row wherever in the tag it is written,
+  since an element has at most one; `xmlns:prefix` declarations get rows. The index, ordinals and expansion never see them, and no list of attributes is kept:
+  `XmlAttributeScanner` reads the tag again for each step. A collapsed element stays one line. The
+  last attribute's row carries the rest of the tag and a text-only element's text, so rows stay in
+  document order and an offset maps to the row showing it. An attribute's path is its element's
+  and `/@name`, which go-to accepts either way.
 - **Hints read decoded text.** A text-only element's content and a text node are offered to the
   value-hint providers with their entities decoded (`XmlUnescape`) and escaped as JSON string
   content (`XmlHintText`), the form the providers and decoders read - so `?a=1&amp;b=2` opens as

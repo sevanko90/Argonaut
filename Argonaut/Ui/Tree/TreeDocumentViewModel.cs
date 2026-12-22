@@ -262,14 +262,14 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
     /// </summary>
     public TreeCurrentMatch? CurrentMatchIn(TreeRow? row)
     {
-        if (currentMatchOffset is not { } offset || row is not { } shown || string.IsNullOrEmpty(HighlightTerm) || Bytes is not { } bytes)
+        if (currentMatchOffset is not { } offset || row is not { } shown || string.IsNullOrEmpty(HighlightTerm) || Bytes is null)
             return null;
 
         long before = offset - shown.Node.RowStart;
         if (before < 0 || before > CurrentMatchReach)
             return null;
 
-        string preceding = Encoding.UTF8.GetString(bytes.RequireContiguous(shown.Node.RowStart, (int)before));
+        string preceding = TextBefore(shown, offset);
         int occurrence = 0;
         for (int at = preceding.IndexOf(HighlightTerm, StringComparison.OrdinalIgnoreCase); at >= 0;
              at = preceding.IndexOf(HighlightTerm, at + HighlightTerm.Length, StringComparison.OrdinalIgnoreCase))
@@ -279,6 +279,12 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
 
         return new TreeCurrentMatch(shown.Key, occurrence);
     }
+
+    /// <summary>What <paramref name="row"/> shows before the byte at <paramref name="offset"/>, which
+    /// is near its start: the document's bytes up to there, unless a format's row leaves some
+    /// out.</summary>
+    protected virtual string TextBefore(in TreeRow row, long offset)
+        => Encoding.UTF8.GetString(Bytes!.RequireContiguous(row.Node.RowStart, (int)(offset - row.Node.RowStart)));
 
     /// <summary>Opens a value hint's address with the system's handler for it. Only the schemes
     /// <see cref="UrlHintProvider.IsSafe"/> allows go out: the address comes from the document,

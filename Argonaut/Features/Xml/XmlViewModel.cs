@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
@@ -31,9 +32,15 @@ public sealed class XmlViewModel : TreeDocumentViewModel
     /// <summary>The most of a text row's content copy-value puts on the clipboard, in bytes.</summary>
     private const int CopyValueCap = 64 * 1024;
 
+    /// <summary>The most attributes a copy menu lists; a tag holding more offers these, and all of
+    /// them together.</summary>
+    public const int ListedAttributes = 40;
+
     private const string CDataOpen = "<![CDATA[";
     private const string CDataClose = "]]>";
 
+    private readonly XmlViewSettings xmlSettings;
+    private XmlRowSource? rows;
     private XmlTreeReader? reader;
     private XmlTreeText? text;
     private XmlToolbarViewModel? toolbar;
@@ -49,12 +56,33 @@ public sealed class XmlViewModel : TreeDocumentViewModel
 
     public XmlViewModel(XmlViewSettings viewSettings, ISystemLauncher? launcher = null) : base(viewSettings, launcher)
     {
+        xmlSettings = viewSettings;
         HintSettings.HintsChanged += OnHintsChanged;
     }
 
     /// <summary>The date-hint choices for this document - how a number reads as a date, and the
     /// time zone shown. XML text needs no default scheme inferred: its dates are ISO.</summary>
     public DateHintSettings HintSettings { get; } = new();
+
+    /// <summary>What the view's surface draws: <see cref="TreeDocumentViewModel.Tree"/>, with the
+    /// attributes on rows of their own when that is chosen. Null until loading has started.</summary>
+    public XmlRowSource? Rows => rows;
+
+    /// <summary>The attributes moved onto rows of their own, or back: the rows on screen are
+    /// different rows.</summary>
+    public event EventHandler? RowsReflowed;
+
+    /// <summary>The toolbar's attribute-lines choice: remembered for the next document, then
+    /// applied to this one.</summary>
+    private void ChooseAttributesOnOwnLines(bool onOwnLines)
+    {
+        xmlSettings.AttributesOnOwnLines = onOwnLines;
+        if (rows is null)
+            return;
+
+        rows.AttributesOnOwnLines = onOwnLines;
+        RowsReflowed?.Invoke(this, EventArgs.Empty);
+    }
 
     private void OnHintsChanged(object? sender, EventArgs e) => InvalidateRows();
 
@@ -69,7 +97,8 @@ public sealed class XmlViewModel : TreeDocumentViewModel
     {
         AdoptOrigin(origin, new ScanTarget(origin));
         DefaultExpandDepth = ViewSettings.ExpandDepth;
-        toolbar = new XmlToolbarViewModel(HintSettings, DefaultExpandDepth, ChooseExpandDepth, ShowIndentGuides, ChooseIndentGuides);
+        toolbar = new XmlToolbarViewModel(HintSettings, DefaultExpandDepth, ChooseExpandDepth, ShowIndentGuides, ChooseIndentGuides,
+            xmlSettings.AttributesOnOwnLines, ChooseAttributesOnOwnLines);
 
         indexBasis = IndexBasis.Of(origin);
         return LoadCore(origin.Open(), progressReporter, indexBasis?.FindKept<XmlKeptStructure>(XmlKeptStructure.Key));
@@ -96,7 +125,8 @@ public sealed class XmlViewModel : TreeDocumentViewModel
         reader = new XmlTreeReader(session.Bytes);
         text = new XmlTreeText(session.Bytes, session.Index.Structure, reader);
         hintProviders = ValueHintProviders.Standard(HintSettings, TimeProvider.System);
-        ShowTree(reader, new XmlTreePainter(text, hintProviders), []);
+        var tree = ShowTree(reader, new XmlTreePainter(text, hintProviders), []);
+        rows = new XmlRowSource(tree, session.Bytes) { AttributesOnOwnLines = xmlSettings.AttributesOnOwnLines };
 
         string? declared = XmlDeclaredEncoding.Read(session.Bytes);
         encodingNote = XmlDeclaredEncoding.IsNotUtf8(declared) ? $"declared {declared}, shown as UTF-8" : null;
@@ -164,7 +194,12 @@ public sealed class XmlViewModel : TreeDocumentViewModel
         return shown;
     }
 
-    protected override IReadOnlyList<TreePathSegment> PathSegmentsOf(TreeCursor cursor) => XmlTreePaths.Segments(cursor, text!, Index!);
+    /// <summary>The cursor is on the tree's own row, so an attribute's row adds its step.</summary>
+    protected override IReadOnlyList<TreePathSegment> PathSegmentsOf(TreeCursor cursor)
+    {
+        var segments = XmlTreePaths.Segments(cursor, text!, Index!);
+        return SelectedAttribute is { } own ? [.. segments, XmlTreePaths.AttributeSegment(text!, own)] : segments;
+    }
 
     protected override string FormatPath(IReadOnlyList<TreePathSegment> segments) => XmlTreePaths.Format(segments);
 
@@ -195,12 +230,72 @@ public sealed class XmlViewModel : TreeDocumentViewModel
                               && Bytes!.GetUtf8String(end - CDataClose.Length, CDataClose.Length) == CDataClose;
                 return Read(start + CDataOpen.Length, closed ? end - CDataClose.Length : end);
 
+            case XmlNodeKind.Attribute:
+                return row.Detail is XmlAttributeRow { Attribute: var attribute } ? AttributeValueText(attribute) : string.Empty;
+
             case XmlNodeKind.Element:
                 return text!.StartTag(start, out _, out _);
 
             default:
                 return text!.Markup(start, end, out _);
         }
+    }
+
+    /// <summary>An element's row shows its default namespace straight after its name, so the
+    /// attributes written between the two are not before a match in it.</summary>
+    protected override string TextBefore(in TreeRow row, long offset)
+    {
+        if (row.Detail is not XmlSplitStartTag { DefaultNamespace: { } declared } || offset < declared.Start)
+            return base.TextBefore(row, offset);
+
+        long nameEnd = XmlAttributeScanner.ElementNameEnd(Bytes!, row.Node.ValueStart);
+        return base.TextBefore(row, nameEnd) + " " + Bytes!.GetUtf8String(declared.Start, (int)(offset - declared.Start));
+    }
+
+    /// <summary>The selected row's own attribute, when it is an attribute's row.</summary>
+    public XmlAttribute? SelectedAttribute => (SelectedRow?.Detail as XmlAttributeRow)?.Attribute;
+
+    /// <summary>The attributes of the selected element, from its own row or its close row, at
+    /// most <paramref name="limit"/>.</summary>
+    public IReadOnlyList<XmlAttribute> SelectedAttributes(int limit)
+    {
+        if (IsDisposed || Bytes is not { } bytes || SelectedRow is not { } row
+            || (XmlNodeKind)row.Node.FormatKind is not (XmlNodeKind.Element or XmlNodeKind.TextElement or XmlNodeKind.EmptyElement))
+            return [];
+
+        var attributes = new List<XmlAttribute>();
+        long position = XmlAttributeScanner.ElementNameEnd(bytes, row.Node.ValueStart);
+        while (attributes.Count < limit && XmlAttributeScanner.TryReadNext(bytes, ref position, out var attribute))
+            attributes.Add(attribute);
+        return attributes;
+    }
+
+    /// <summary>An attribute's name as written, for a menu.</summary>
+    public string AttributeNameText(XmlAttribute attribute) => IsDisposed ? string.Empty : text!.AttributeName(attribute);
+
+    /// <summary>An attribute's value as written, without its quotes, capped as copy-value is.</summary>
+    public string AttributeValueText(XmlAttribute attribute)
+        => IsDisposed ? string.Empty : Read(attribute.ValueStart, attribute.ValueEnd);
+
+    /// <summary>An attribute as written, <c>name="value"</c>, capped as copy-value is.</summary>
+    public string AttributeText(XmlAttribute attribute)
+        => IsDisposed ? string.Empty : Read(attribute.Start, attribute.End);
+
+    /// <summary>Every attribute of the selected element as written, one to a line, together
+    /// capped as copy-value is.</summary>
+    public string AllAttributesText()
+    {
+        var all = new StringBuilder();
+        foreach (var attribute in SelectedAttributes(int.MaxValue))
+        {
+            if (all.Length > 0)
+                all.Append('\n');
+            if (all.Length >= CopyValueCap)
+                return all.Append('…').ToString();
+            all.Append(AttributeText(attribute));
+        }
+
+        return all.ToString();
     }
 
     /// <summary>The text between the offsets with the whitespace at both ends left out.</summary>

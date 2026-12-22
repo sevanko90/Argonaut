@@ -8,7 +8,8 @@ namespace Argonaut.Features.Xml.Paths;
 /// The XPath subset the tree writes and reads: an absolute path of <c>/</c>-separated steps, each a
 /// name as the document writes it (prefix included), <c>*</c>, <c>text()</c>, <c>comment()</c> or
 /// <c>processing-instruction(...)</c>, with an optional positive integer predicate - e.g.
-/// <c>/core:CityModel/core:member[2]/text()[1]</c>. Names are lexical: matched by their bytes, with
+/// <c>/core:CityModel/core:member[2]/text()[1]</c> - and optionally ending at an attribute,
+/// <c>/@name</c>. Names are lexical: matched by their bytes, with
 /// no namespace resolution. Parsing and formatting only; walking a document by a path is
 /// <c>XmlTreePaths</c>'.
 /// </summary>
@@ -29,6 +30,9 @@ public static class XmlPathSyntax
 
         /// <summary>A processing instruction, by target when <see cref="Step.Name"/> is set.</summary>
         ProcessingInstruction,
+
+        /// <summary><c>@name</c>: an attribute by its name as written. Always the last step.</summary>
+        Attribute,
     }
 
     /// <summary>One step of a parsed path. <paramref name="Position"/> is the 1-based predicate, or
@@ -38,7 +42,7 @@ public static class XmlPathSyntax
     /// <summary>What a refused path is told is accepted; every message ends with it.</summary>
     internal const string SupportedSyntax =
         "Supported: an absolute path of / separated steps - a name, *, text(), comment() or processing-instruction(...) - "
-        + "each with an optional position like [2], e.g. /root/child[2].";
+        + "each with an optional position like [2], e.g. /root/child[2], and @name last for an attribute.";
 
     /// <summary>A step spelled as a path writes it, predicate included.</summary>
     internal static string FormatStep(Step step)
@@ -49,6 +53,7 @@ public static class XmlPathSyntax
             StepKind.AnyElement => "*",
             StepKind.Text => "text()",
             StepKind.Comment => "comment()",
+            StepKind.Attribute => "@" + step.Name,
             _ => step.Name is null ? "processing-instruction()" : $"processing-instruction('{step.Name}')",
         };
 
@@ -92,6 +97,8 @@ public static class XmlPathSyntax
                 return false;
 
             steps.Add(step);
+            if (step.Kind == StepKind.Attribute && (steps.Count == 1 || i < s.Length))
+                return Refuse($"'{FormatStep(step)}' has to follow an element and end the path. {SupportedSyntax}", out error);
             if (i == s.Length)
                 return true;
 
@@ -165,6 +172,12 @@ public static class XmlPathSyntax
             case "processing-instruction()":
                 step = new Step(StepKind.ProcessingInstruction, null, position);
                 return true;
+        }
+
+        if (test[0] == '@')
+        {
+            step = new Step(StepKind.Attribute, test[1..], 0);
+            return position == 0 && IsQualifiedName(test[1..]);
         }
 
         const string Instruction = "processing-instruction(";

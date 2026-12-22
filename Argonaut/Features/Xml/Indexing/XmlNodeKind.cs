@@ -34,6 +34,10 @@ public enum XmlNodeKind : byte
     /// <summary>A DOCTYPE, its internal subset included.</summary>
     Doctype = 9,
 
+    /// <summary>An attribute on a row of its own (<c>XmlRowCursor</c>). Never a node of the tree:
+    /// the index and the reader do not produce it.</summary>
+    Attribute = 10,
+
     /// <summary>The document level, holding the top-level nodes.</summary>
     Document = byte.MaxValue,
 }

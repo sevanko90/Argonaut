@@ -575,8 +575,12 @@ public class TreeSurface : RowSurface
             return inset;
         }
 
+        // As below, only a container has a guide: a leaf may be an ancestor of rows it was split into.
         foreach (var ancestor in anchor.Ancestors)
-            open.Add((ancestor.Depth, Inset(open.Count > 0 ? open[^1].Inset : none, ancestor)));
+        {
+            if (ancestor.Shape == TreeRowShape.Open)
+                open.Add((ancestor.Depth, Inset(open.Count > 0 ? open[^1].Inset : none, ancestor)));
+        }
 
         foreach (var row in realized)
         {
@@ -682,6 +686,16 @@ public class TreeSurface : RowSurface
         Realize();
         NotifyScrollPosition();
         InvalidateVisual();
+    }
+
+    /// <summary>The source now splits the document into other rows: lays everything out again,
+    /// with the top row and the selection on whatever now shows them.</summary>
+    public void ReflowRows()
+    {
+        DropLayouts();
+        ResetWidestRowWidth();
+        Reseat();
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     // ---- rows on screen ---------------------------------------------------------------------

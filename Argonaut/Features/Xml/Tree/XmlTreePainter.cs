@@ -20,7 +20,10 @@ namespace Argonaut.Features.Xml.Tree;
 /// leaf too long to show is capped, followed by its size and an action that opens the raw view at
 /// it. The content of a text-only element and a text node is also read for value hints - dates,
 /// addresses, colours, tokens - by shape, from the text with its references decoded, and the row
-/// still shows it as written. Rows have no marker: an XML sibling's position is part of its path, not of the row.
+/// still shows it as written. With attributes on their own lines (<see cref="XmlRowCursor"/>) an
+/// element's row stops after its name and default namespace, and the last attribute's row carries
+/// on with the rest.
+/// Rows have no marker: an XML sibling's position is part of its path, not of the row.
 /// </summary>
 public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintProvider>? hintProviders = null) : ITreeRowPainter
 {
@@ -34,6 +37,18 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
     public void AppendRuns(in TreeRow row, List<TreeRun> runs)
     {
         var node = row.Node;
+        if (row.Detail is XmlSplitStartTag split)
+        {
+            AppendSplitStartTag(node, split, runs);
+            return;
+        }
+
+        if (row.Detail is XmlAttributeRow attributeRow)
+        {
+            AppendAttributeRow(attributeRow, runs);
+            return;
+        }
+
         switch ((XmlNodeKind)node.FormatKind)
         {
             case XmlNodeKind.Element:
@@ -46,7 +61,7 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
 
             case XmlNodeKind.EmptyElement:
             {
-                string name = AppendStartTag(node.ValueStart, runs, out long tagEnd, out _);
+                string name = AppendStartTag(node.ValueStart, runs, out long tagEnd);
                 if (!text.IsSelfClosing(tagEnd))
                     AppendCloseTag(name, runs);
                 break;
@@ -80,7 +95,7 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
             return;
         }
 
-        string name = AppendStartTag(row.Node.ValueStart, runs, out _, out _);
+        string name = AppendStartTag(row.Node.ValueStart, runs, out _);
         if (row.IsExpanded)
             return;
 
@@ -92,7 +107,45 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
 
     private void AppendTextElement(TreeNode node, List<TreeRun> runs)
     {
-        string name = AppendStartTag(node.ValueStart, runs, out long tagEnd, out _);
+        string name = AppendStartTag(node.ValueStart, runs, out long tagEnd);
+        AppendTextAndCloseTag(node, name, tagEnd, runs);
+    }
+
+    /// <summary>An element's name, and its default namespace if it declares one.</summary>
+    private void AppendSplitStartTag(TreeNode node, XmlSplitStartTag split, List<TreeRun> runs)
+    {
+        runs.Add(new TreeRun("<", TreeRunStyle.Punctuation));
+        AddName(text.ElementName(node.ValueStart), TreeRunStyle.Name, runs);
+        if (split.DefaultNamespace is { } declared)
+        {
+            runs.Add(new TreeRun(" ", TreeRunStyle.Plain));
+            AppendAttributes(text.Markup(declared.Start, declared.End, out _), 0, runs);
+        }
+    }
+
+    /// <summary>An attribute as written; the last one's row also ends the start tag, and shows
+    /// what a leaf element holds after it.</summary>
+    private void AppendAttributeRow(XmlAttributeRow row, List<TreeRun> runs)
+    {
+        var attribute = row.Attribute;
+        AppendAttributes(text.Markup(attribute.Start, attribute.End, out bool truncated), 0, runs);
+        if (row.IsLast)
+        {
+            var element = row.Element;
+            long tagEnd = text.TagEnd(element.ValueStart);
+            bool selfClosing = text.IsSelfClosing(tagEnd);
+            runs.Add(new TreeRun(selfClosing ? "/>" : ">", TreeRunStyle.Punctuation));
+            if ((XmlNodeKind)element.FormatKind == XmlNodeKind.TextElement)
+                AppendTextAndCloseTag(element, text.ElementName(element.ValueStart), tagEnd, runs);
+            else if ((XmlNodeKind)element.FormatKind == XmlNodeKind.EmptyElement && !selfClosing)
+                AppendCloseTag(text.ElementName(element.ValueStart), runs);
+        }
+
+        AppendTruncation(truncated, attribute.ValueStart, attribute.ValueEnd - attribute.ValueStart, runs);
+    }
+
+    private void AppendTextAndCloseTag(TreeNode node, string name, long tagEnd, List<TreeRun> runs)
+    {
         long closeStart = text.CloseStart(node.ValueStart, node.ValueEnd);
         string content = text.Content(tagEnd, closeStart, out bool truncated, out long contentOffset, out long fullLength);
         var hint = Hint(contentOffset, fullLength, truncated);
@@ -214,9 +267,9 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
     /// value, up to <c>&gt;</c> or <c>/&gt;</c> - and so reads whatever a damaged or capped tag
     /// leaves: a value with no closing quote takes the rest.
     /// </summary>
-    private string AppendStartTag(long start, List<TreeRun> runs, out long tagEnd, out bool truncated)
+    private string AppendStartTag(long start, List<TreeRun> runs, out long tagEnd)
     {
-        string tag = text.StartTag(start, out tagEnd, out truncated);
+        string tag = text.StartTag(start, out tagEnd, out _);
 
         runs.Add(new TreeRun("<", TreeRunStyle.Punctuation));
         int i = 1;
@@ -227,9 +280,15 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
         string name = tag[i..nameEnd];
         if (name.Length > 0)
             AddName(name, TreeRunStyle.Name, runs);
-        i = nameEnd;
-        bool inDeclaration = false;
+        AppendAttributes(tag, nameEnd, runs);
+        return name;
+    }
 
+    /// <summary>The runs of <paramref name="tag"/> from <paramref name="i"/>, which is past the
+    /// element's name.</summary>
+    private static void AppendAttributes(string tag, int i, List<TreeRun> runs)
+    {
+        bool inDeclaration = false;
         while (i < tag.Length)
         {
             char c = tag[i];
@@ -276,8 +335,6 @@ public sealed class XmlTreePainter(XmlTreeText text, IReadOnlyList<IValueHintPro
                 i = attributeEnd;
             }
         }
-
-        return name;
     }
 
     /// <summary>A qualified name as two runs, its prefix in the namespace style and its local name

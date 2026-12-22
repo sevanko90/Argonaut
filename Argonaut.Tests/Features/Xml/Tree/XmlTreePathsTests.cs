@@ -64,6 +64,29 @@ public sealed class XmlTreePathsTests
         Assert.Equal(start, tree.Resolve(path).Target);
     }
 
+    [Theory]
+    [InlineData("/core:CityModel/@xmlns:bldg", "xmlns:bldg=")]
+    [InlineData("/core:CityModel/core:member[1]/bldg:Building/@id", "id=")]
+    public void AnAttributeStepResolvesToTheAttribute(string path, string at)
+    {
+        var tree = new Harness(Sample);
+        Assert.Equal(tree.Offset(at), tree.Resolve(path).Target);
+    }
+
+    [Theory]
+    [InlineData("/core:CityModel/@none")]
+    [InlineData("/core:CityModel/text()[1]/@id")]
+    [InlineData("/@id")]
+    [InlineData("/core:CityModel/@id/x")]
+    [InlineData("/core:CityModel/@id[1]")]
+    [InlineData("/core:CityModel/@")]
+    public void AnAttributeStepThatNamesNothingIsRefused(string path)
+    {
+        var result = new Harness(Sample).Resolve(path);
+        Assert.Null(result.Target);
+        Assert.NotNull(result.Error);
+    }
+
     [Fact]
     public void EachSegmentNamesItsOwnRow()
     {

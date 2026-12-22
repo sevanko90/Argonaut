@@ -6,7 +6,10 @@ file opens at once.
 - **The path bar** shows the XPath of the selected node, spelled with the document's own
   namespace prefixes. **Go to** (<kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Cmd</kbd>+<kbd>L</kbd>) takes
   an XPath and jumps there.
-- **Copy** a text node's value, or its XPath.
+- **Attribute lines**, on the toolbar, puts each attribute of an open element on its own line. A
+  default `xmlns` stays beside the element's name, and a collapsed element stays on one line.
+- **Copy** a node's value or its XPath, or from the right-click menu an attribute's value, its name
+  and value, or all of an element's attributes.
 - **Search** the whole document, with optional indent guides to follow the nesting.
 - Whitespace between elements is hidden, so the tree shows the content rather than the
   indentation.

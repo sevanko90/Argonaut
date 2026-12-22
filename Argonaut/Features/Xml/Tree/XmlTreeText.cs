@@ -39,6 +39,14 @@ public sealed class XmlTreeText(IByteSource bytes, SparseContainerIndex index, X
         return Markup(start, tagEnd, out truncated);
     }
 
+    /// <summary>One past the <c>&gt;</c> of the start tag whose <c>&lt;</c> is at
+    /// <paramref name="start"/>.</summary>
+    public long TagEnd(long start)
+    {
+        XmlStructuralScanner.TagEnd(bytes, start, out long tagEnd);
+        return tagEnd;
+    }
+
     /// <summary>Whether the start tag that ended at <paramref name="tagEnd"/> closes itself.</summary>
     public bool IsSelfClosing(long tagEnd) => XmlStructuralScanner.IsSelfClosing(bytes, tagEnd);
 
@@ -69,6 +77,10 @@ public sealed class XmlTreeText(IByteSource bytes, SparseContainerIndex index, X
 
         return DisplayText.Read(bytes, start + 1, (int)Math.Min(int.MaxValue, at - start - 1), out _);
     }
+
+    /// <summary>An attribute's name as written.</summary>
+    public string AttributeName(XmlAttribute attribute)
+        => DisplayText.Read(bytes, attribute.Start, (int)Math.Min(int.MaxValue, attribute.NameEnd - attribute.Start), out _);
 
     /// <summary>The bytes <paramref name="start"/> to <paramref name="end"/> as shown, capped.</summary>
     public string Markup(long start, long end, out bool truncated)

@@ -20,7 +20,7 @@ using Avalonia.VisualTree;
 namespace Argonaut.Features.Xml;
 
 /// <summary>
-/// The XML tree: a <see cref="TreeSurface"/> over the view model's <see cref="XmlViewModel.Tree"/>,
+/// The XML tree: a <see cref="TreeSurface"/> over the view model's <see cref="XmlViewModel.Rows"/>,
 /// a pan scrollbar under it, and the <see cref="TreePathBar"/>. Everything a row does beyond selecting and
 /// expanding arrives as a link the surface raises - the jump to the raw view for a truncated
 /// value - and is acted on here.
@@ -28,7 +28,6 @@ namespace Argonaut.Features.Xml;
 public partial class XmlView : UserControl
 {
     private XmlViewModel? subscribedViewModel;
-    private MenuFlyout? nodeMenu;
     private DateSchemeFlyout? dateSchemeFlyout;
 
     private readonly RowScrollBars scrollBars;
@@ -96,7 +95,8 @@ public partial class XmlView : UserControl
             vm.RevealRequested += OnRevealRequested;
             vm.RowsInvalidated += OnRowsInvalidated;
             vm.ExpansionReset += OnExpansionReset;
-            Surface.Document = vm.Tree;
+            vm.RowsReflowed += OnRowsReflowed;
+            Surface.Document = vm.Rows;
             Surface.HighlightTerm = vm.HighlightTerm;
             ApplyPendingReveal();
         }
@@ -117,6 +117,7 @@ public partial class XmlView : UserControl
         subscribedViewModel.RevealRequested -= OnRevealRequested;
         subscribedViewModel.RowsInvalidated -= OnRowsInvalidated;
         subscribedViewModel.ExpansionReset -= OnExpansionReset;
+        subscribedViewModel.RowsReflowed -= OnRowsReflowed;
         subscribedViewModel = null;
     }
 
@@ -154,6 +155,13 @@ public partial class XmlView : UserControl
     }
 
     private void OnExpansionReset(object? sender, EventArgs e) => Surface.Reseat();
+
+    private void OnRowsReflowed(object? sender, EventArgs e)
+    {
+        Surface.ReflowRows();
+        Surface.CurrentMatch = subscribedViewModel?.CurrentMatchIn(Surface.SelectedRow);
+        scrollBars.Refresh();
+    }
 
     private void OnSurfaceSelectionChanged(object? sender, EventArgs e)
         => subscribedViewModel?.OnRowSelected(Surface.SelectedRow);
@@ -204,21 +212,75 @@ public partial class XmlView : UserControl
     /// </summary>
     private void OnSurfacePointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (e.InitialPressMouseButton != MouseButton.Right || Surface.SelectedRow is null)
+        if (e.InitialPressMouseButton != MouseButton.Right || subscribedViewModel is not { SelectedRow: not null } vm)
             return;
 
         e.Handled = true;
-        (nodeMenu ??= BuildNodeMenu()).ShowAt(Surface, showAtPointer: true);
+        BuildNodeMenu(vm).ShowAt(Surface, showAtPointer: true);
     }
 
-    private MenuFlyout BuildNodeMenu()
+    /// <summary>The menu for the selected row, built each time since it names the element's own
+    /// attributes.</summary>
+    internal MenuFlyout BuildNodeMenu(XmlViewModel vm)
     {
         var menu = new MenuFlyout();
         // Copy value first: it is what right-click did on its own, and still the likeliest want.
         AddNodeMenuItem(menu, "Copy value", OnCopyValueClick);
+        AddAttributeItems(menu, vm);
         AddNodeMenuItem(menu, "Copy XPath", OnCopyPathClick);
         AddNodeMenuItem(menu, "Show in text view", OnShowInTextClick);
         return menu;
+    }
+
+    /// <summary>On an attribute's own row, copying it with its name; on an element's, a submenu of
+    /// its attributes for copying a value and one for copying a name and value.</summary>
+    private void AddAttributeItems(MenuFlyout menu, XmlViewModel vm)
+    {
+        if (vm.SelectedAttribute is { } own)
+        {
+            AddNodeMenuItem(menu, "Copy name and value", (_, _) => _ = CopyAsync(vm.AttributeText(own), "Attribute copied to clipboard"));
+            return;
+        }
+
+        var attributes = vm.SelectedAttributes(XmlViewModel.ListedAttributes);
+        if (attributes.Count == 0)
+            return;
+
+        var values = new MenuItem { Header = "Copy attribute value" };
+        var pairs = new MenuItem { Header = "Copy attribute name and value" };
+        foreach (var attribute in attributes)
+        {
+            string name = vm.AttributeNameText(attribute);
+            values.Items.Add(AttributeItem(name, () => CopyAsync(vm.AttributeValueText(attribute), "Attribute value copied to clipboard")));
+            pairs.Items.Add(AttributeItem(name, () => CopyAsync(vm.AttributeText(attribute), "Attribute copied to clipboard")));
+        }
+
+        if (attributes.Count > 1)
+        {
+            pairs.Items.Add(new Separator());
+            pairs.Items.Add(AttributeItem("All attributes", () => CopyAsync(vm.AllAttributesText(), "Attributes copied to clipboard")));
+        }
+
+        menu.Items.Add(values);
+        menu.Items.Add(pairs);
+    }
+
+    /// <summary>The label is a text block, not a string header: a menu reads an underscore in a
+    /// string as an access key, and drops it.</summary>
+    private static MenuItem AttributeItem(string label, Func<Task> copy)
+    {
+        var item = new MenuItem { Header = new TextBlock { Text = label } };
+        item.Click += (_, _) => _ = copy();
+        return item;
+    }
+
+    private async Task CopyAsync(string copied, string message)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+            return;
+
+        await clipboard.SetTextAsync(copied);
+        ToastService.Show(message);
     }
 
     private static void AddNodeMenuItem(MenuFlyout menu, string header, EventHandler<RoutedEventArgs> click)

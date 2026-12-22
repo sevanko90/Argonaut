@@ -36,8 +36,8 @@ worth trying. It is never part of a bare run.
 - **Read as UTF-8.** Display decodes UTF-8, as every other view does. A file declaring another
   encoding opens with a status note saying it is shown as UTF-8; UTF-16 (by its BOM) is not
   detected as XML at all and opens in Raw.
-- **Attributes sit inline** in their element's row, clipped by the display cap. Attributes as
-  child rows are a later option.
+- **Attributes sit inline** in their element's row, clipped by the display cap, or by the
+  toolbar's choice each on a line of its own (see "The XML tree" in architecture.md).
 - **Look by screenshots.** Row colours and the collapsed summary are chosen by the user from
   screenshots of variants (step 7), not decided in the code steps.
 

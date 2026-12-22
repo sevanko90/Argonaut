@@ -60,7 +60,7 @@ public sealed class XmlViewTests : IDisposable
     [AvaloniaFact]
     public Task ALoadedDocumentDrawsItsFirstRows() => WithView(BigDocument(), (_, vm, surface) =>
     {
-        Assert.Same(vm.Tree, surface.Document);
+        Assert.Same(vm.Rows, surface.Document);
         Assert.InRange(surface.RealizedRows.Count, 10, 40);
         Assert.Equal(0, surface.RealizedRows[0].Depth);
         return Task.CompletedTask;

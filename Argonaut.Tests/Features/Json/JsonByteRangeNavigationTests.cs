@@ -214,8 +214,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
 
             growing.Seal();
             await vm.IndexingTask;
-            for (int i = 0; i < 50 && vm.PendingReveal is null; i++)
-                await Task.Delay(50);
+            await WaitUntilAsync(() => vm.PendingReveal is not null);
 
             Assert.Equal(target, vm.PendingReveal);
         }

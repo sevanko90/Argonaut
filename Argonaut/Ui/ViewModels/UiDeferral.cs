@@ -25,21 +25,9 @@ namespace Argonaut.Ui.ViewModels;
 public static class UiDeferral
 {
     /// <summary>
-    /// Test seam: when set, receives the work instead of the dispatcher, so a view-model test can
-    /// run dispatcher-free and still control when deferred work lands. Null in production.
-    /// </summary>
-    internal static Action<Action>? PostOverride;
-
-    /// <summary>
     /// Queues <paramref name="action"/> to run on the UI thread once the current dispatcher job
     /// (the input event being handled) has completed. Fire-and-forget by design - like every
     /// other <c>Post</c> in the app, nothing awaits it.
     /// </summary>
-    public static void AfterCurrentInput(Action action)
-    {
-        if (PostOverride is { } post)
-            post(action);
-        else
-            Dispatcher.UIThread.Post(action);
-    }
+    public static void AfterCurrentInput(Action action) => Dispatcher.UIThread.Post(action);
 }

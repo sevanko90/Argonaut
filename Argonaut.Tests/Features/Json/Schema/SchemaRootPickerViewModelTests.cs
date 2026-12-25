@@ -2,6 +2,7 @@ using System.Text;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.ViewModels;
+using Avalonia.Threading;
 
 namespace Argonaut.Tests.Features.Json.Schema;
 
@@ -13,10 +14,6 @@ public sealed class SchemaRootPickerViewModelTests : IDisposable
 {
     private readonly string schemaDirectory;
 
-    /// <summary>Picking a type acts a dispatcher turn later (see <see cref="UiDeferral"/>); this
-    /// stands in for that turn.</summary>
-    private readonly DeferredUiScope ui = new();
-
     public SchemaRootPickerViewModelTests()
     {
         schemaDirectory = Path.Combine(Path.GetTempPath(), "ArgonautTests", Guid.NewGuid().ToString("N"));
@@ -24,7 +21,6 @@ public sealed class SchemaRootPickerViewModelTests : IDisposable
 
     public void Dispose()
     {
-        ui.Dispose();
         try { if (Directory.Exists(schemaDirectory)) Directory.Delete(schemaDirectory, recursive: true); }
         catch { /* best-effort test cleanup */ }
     }
@@ -68,11 +64,12 @@ public sealed class SchemaRootPickerViewModelTests : IDisposable
     private static string[] Names(SchemaRootPickerViewModel picker)
         => picker.Picks.Select(p => p.Name).ToArray();
 
-    /// <summary>Picks a type the way the list does, then lets the deferred work run.</summary>
+    /// <summary>Picks a type the way the list does, then runs the dispatcher turn
+    /// that acts on it (see <see cref="UiDeferral"/>).</summary>
     private void Pick(SchemaRootPickerViewModel picker, string name)
     {
         picker.SelectedPick = picker.Picks.Single(p => p.Name == name);
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
     }
 
     [Fact]
@@ -478,7 +475,7 @@ public sealed class SchemaRootPickerViewModelTests : IDisposable
         Assert.NotEqual("Booking", settings.SelectedRootName);
         Assert.False(closed);
 
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
 
         Assert.Equal("Booking", settings.SelectedRootName);
         Assert.True(closed);
@@ -494,11 +491,11 @@ public sealed class SchemaRootPickerViewModelTests : IDisposable
         Pick(picker, "Booking");
 
         picker.SelectedPick = null;
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Equal("Booking", settings.SelectedRootName);
 
         picker.SelectedPick = picker.Picks.First(p => p.IsHeader);
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Equal("Booking", settings.SelectedRootName);
     }
 

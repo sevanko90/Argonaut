@@ -7,6 +7,7 @@ using Argonaut.Features.Json.Schema;
 using Argonaut.Features.NdJson;
 using Argonaut.Features.Raw;
 using Argonaut.Tests.Support;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features;
 
@@ -122,8 +123,7 @@ public class SelectionViewsTests
             Assert.Equal("{\"n\":20}", ((NdJsonVisibleLine)vm.Lines[1]!).Text);
 
             vm.LoadSelectedLine(2);
-            for (int i = 0; i < 200 && vm.SelectedLineJsonViewModel is null; i++)
-                await Task.Delay(10, cancellationToken: TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => vm.SelectedLineJsonViewModel is not null);
             Assert.NotNull(vm.SelectedLineJsonViewModel);
         }
         finally
@@ -197,8 +197,7 @@ public class SelectionViewsTests
             Assert.Equal("{\"n\":3}", ((NdJsonVisibleLine)vm.Lines[1]!).Text);
 
             vm.LoadSelectedLine(1);
-            for (int i = 0; i < 200 && vm.SelectedLineJsonViewModel is null; i++)
-                await Task.Delay(10, cancellationToken: TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => vm.SelectedLineJsonViewModel is not null);
             Assert.NotNull(vm.SelectedLineJsonViewModel);
         }
         finally

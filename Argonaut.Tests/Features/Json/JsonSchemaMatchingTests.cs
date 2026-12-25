@@ -6,6 +6,7 @@ using Argonaut.Tests.Support;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -54,15 +55,6 @@ public sealed class JsonSchemaMatchingTests : IDisposable
     private static string Document(IEnumerable<string> names)
         => "{" + string.Join(", ", names.Select((n, i) => $"\"{n}\": {i}")) + "}";
 
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-        {
-            await Task.Delay(10);
-            Dispatcher.UIThread.RunJobs();
-        }
-    }
-
     /// <summary>Gives a measurement that should bind nothing the time it would need to bind
     /// something, so a test asserting nothing happened is not just asserting too early.</summary>
     private static async Task SettleAsync()
@@ -95,7 +87,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
     [AvaloniaFact]
     public Task AFittingSchema_IsBoundAtOpen_AndNotRemembered() => WithView(Document(Order), async (vm, bindings) =>
     {
-        await UntilAsync(() => vm.SchemaSettings.Document is not null);
+        await WaitUntilAsync(() => vm.SchemaSettings.Document is not null);
 
         Assert.Equal(orderSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
         Assert.True(vm.SchemaSettings.IsMatched);
@@ -105,7 +97,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
     [AvaloniaFact]
     public Task TheSchemaList_IsRankedByFit() => WithView(Document(Order), async (vm, _) =>
     {
-        await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
+        await WaitUntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
 
         Assert.Equal([orderSchema], vm.SchemaSettings.Fits.Select(f => f.Entry.FilePath));
     });
@@ -118,7 +110,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
 
         return WithView(Document(Order), async (vm, _) =>
         {
-            await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
+            await WaitUntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
             await SettleAsync();
 
             Assert.Equal(addressSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
@@ -134,7 +126,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
 
         return WithView(Document(Order), async (vm, _) =>
         {
-            await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
+            await WaitUntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
             await SettleAsync();
 
             Assert.Null(vm.SchemaSettings.SelectedEntry);
@@ -145,7 +137,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
     [AvaloniaFact]
     public Task ClearingAMatch_RemembersNoSchema() => WithView(Document(Order), async (vm, bindings) =>
     {
-        await UntilAsync(() => vm.SchemaSettings.Document is not null);
+        await WaitUntilAsync(() => vm.SchemaSettings.Document is not null);
 
         await vm.SchemaSettings.SelectAsync(null);
 
@@ -159,13 +151,13 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         var addressEntry = new SchemaCatalogEntry("address", addressSchema, IsUser: true);
         await WithView(Document(Order), async (vm, _) =>
         {
-            await UntilAsync(() => vm.SchemaSettings.Document is not null);
+            await WaitUntilAsync(() => vm.SchemaSettings.Document is not null);
             await vm.SchemaSettings.SelectAsync(addressEntry);
         }, bindings);
 
         await WithView(Document(Order), async (vm, _) =>
         {
-            await UntilAsync(() => vm.SchemaSettings.SelectedEntry is not null);
+            await WaitUntilAsync(() => vm.SchemaSettings.SelectedEntry is not null);
             await SettleAsync();
 
             Assert.Equal(addressSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
@@ -176,7 +168,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
     [AvaloniaFact]
     public Task WithTheOptionOff_NothingIsBound_ButTheListIsStillRanked() => WithView(Document(Order), async (vm, _) =>
     {
-        await UntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
+        await WaitUntilAsync(() => vm.SchemaSettings.Fits.Count > 0);
         await SettleAsync();
 
         Assert.Null(vm.SchemaSettings.SelectedEntry);
@@ -213,7 +205,7 @@ public sealed class JsonSchemaMatchingTests : IDisposable
         {
             await vm.LoadAsync(ndjsonPath);
             await vm.IndexingTask;
-            await UntilAsync(() => vm.SchemaSettings.Document is not null);
+            await WaitUntilAsync(() => vm.SchemaSettings.Document is not null);
 
             Assert.Equal(orderSchema, vm.SchemaSettings.SelectedEntry?.FilePath);
             Assert.True(vm.SchemaSettings.IsMatched);

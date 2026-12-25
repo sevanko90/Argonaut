@@ -2,6 +2,7 @@ using System.Text;
 using Argonaut.Features.Raw;
 using Argonaut.Features.Raw.Highlighting;
 using Argonaut.Tests.Support;
+using Avalonia.Threading;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -43,7 +44,6 @@ public sealed class RawToolbarColoursTests : IDisposable
     [Fact]
     public void SettingTheIndex_RecordsItNowAndActsOnTheNextTurn()
     {
-        using var ui = new DeferredUiScope();
         var applied = new List<RawColourChoice>();
         var toolbar = new RawToolbarViewModel(160, _ => { }, _ => { }, applied.Add);
 
@@ -52,21 +52,20 @@ public sealed class RawToolbarColoursTests : IDisposable
         Assert.Equal((int)RawColourChoice.Config, toolbar.ColoursIndex);
         Assert.Empty(applied);
 
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Equal(new[] { RawColourChoice.Config }, applied);
     }
 
     [Fact]
     public void OutOfRangeAndRepeatedIndexes_AreIgnored()
     {
-        using var ui = new DeferredUiScope();
         var applied = new List<RawColourChoice>();
         var toolbar = new RawToolbarViewModel(160, _ => { }, _ => { }, applied.Add);
 
         toolbar.ColoursIndex = -1; // a ComboBox raises -1 during teardown
         toolbar.ColoursIndex = 4;  // one past Config, the last entry
         toolbar.ColoursIndex = 0;  // already there
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
 
         Assert.Empty(applied);
         Assert.Equal(0, toolbar.ColoursIndex);
@@ -88,7 +87,6 @@ public sealed class RawToolbarColoursTests : IDisposable
     [Fact]
     public void ColoursText_IsTheShortNameOfWhatIsDrawing()
     {
-        using var ui = new DeferredUiScope();
         var toolbar = new RawToolbarViewModel(160, _ => { }, _ => { });
         Assert.Equal("Auto", toolbar.ColoursText);
 
@@ -100,7 +98,7 @@ public sealed class RawToolbarColoursTests : IDisposable
 
         toolbar.ColoursIndex = (int)RawColourChoice.Config;
         Assert.Equal("Config", toolbar.ColoursText);
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
     }
 
     [Fact]
@@ -126,7 +124,6 @@ public sealed class RawToolbarColoursTests : IDisposable
     [Fact]
     public async Task ThePickerReachesTheDocument()
     {
-        using var ui = new DeferredUiScope();
         using var vm = await LoadAsync(WriteFile("a.json", "{\"a\": 1}\n"));
         var toolbar = (RawToolbarViewModel)vm.Toolbar!;
         var changed = new List<string?>();
@@ -135,16 +132,16 @@ public sealed class RawToolbarColoursTests : IDisposable
         toolbar.ColoursIndex = (int)RawColourChoice.Off;
         Assert.Same(RawLexerChoice.Json, vm.Lexer);
 
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Null(vm.Lexer);
         Assert.Contains(nameof(RawViewModel.Lexer), changed);
 
         toolbar.ColoursIndex = (int)RawColourChoice.Config;
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Same(RawLexerChoice.Config, vm.Lexer);
 
         toolbar.ColoursIndex = (int)RawColourChoice.Auto;
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
         Assert.Same(RawLexerChoice.Json, vm.Lexer);
     }
 }

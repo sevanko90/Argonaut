@@ -4,6 +4,7 @@ using Argonaut.Features.Requests;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Requests;
 
@@ -12,21 +13,12 @@ namespace Argonaut.Tests.Features.Requests;
 /// true and the test returns the dispatch task.</summary>
 public sealed class RequestBodyEditorTests
 {
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-        {
-            await Task.Delay(10);
-            Dispatcher.UIThread.RunJobs();
-        }
-    }
-
     [AvaloniaFact]
     public async Task WhatIsTyped_IsTheBody()
     {
         using var body = new RequestBodyEditor(new RawViewSettings());
         await body.LoadAsync(Encoding.UTF8.GetBytes("{}"));
-        await UntilAsync(() => body.Editor!.IsEditing);
+        await WaitUntilAsync(() => body.Editor!.IsEditing);
 
         Assert.True(body.Editor!.IsEditing);
         Assert.Equal("{}", Encoding.UTF8.GetString(body.ReadBody()));

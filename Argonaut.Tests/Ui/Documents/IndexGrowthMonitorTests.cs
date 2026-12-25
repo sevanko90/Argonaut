@@ -4,16 +4,18 @@ namespace Argonaut.Tests.Ui.Documents;
 
 /// <summary>
 /// The growth monitor is documented as UI-thread-only, and under a real dispatcher it is: the
-/// completion await resumes where it started. Tests host it without one, so that continuation
-/// resumes on whatever thread completed the scan and can run alongside the owner's Dispose -
-/// which is exactly what a real teardown does when a view model is disposed as its scan ends.
-/// Both paths tear the timer down, so the teardown has to be claimed atomically rather than
+/// completion await resumes where it started. Away from one, that continuation resumes on whatever
+/// thread completed the scan and can run alongside the owner's Dispose, so the test runs on a pool
+/// thread to make the two race. Both paths tear the timer down, so the teardown has to be claimed atomically rather than
 /// guarded by a null check.
 /// </summary>
 public class IndexGrowthMonitorTests
 {
     [Fact]
-    public async Task CompletionRacingDispose_DoesNotThrow_AndTearsDownOnce()
+    public Task CompletionRacingDispose_DoesNotThrow_AndTearsDownOnce()
+        => Task.Run(RaceCompletionAgainstDisposeAsync, TestContext.Current.CancellationToken);
+
+    private static async Task RaceCompletionAgainstDisposeAsync()
     {
         // Repeated because it is a race: a single pass would usually take one interleaving and
         // miss the window between the guard and the field it guarded.

@@ -83,7 +83,7 @@ public class BackgroundIndexInterfaceTests
         WithFile("{ not json", file =>
         {
             IBackgroundIndex indexer = JsonSparseIndex.StartIndexing(file);
-            Assert.ThrowsAnyAsync<Exception>(() => indexer.IndexingTask).GetAwaiter().GetResult();
+            Assert.ThrowsAny<Exception>(() => indexer.IndexingTask.GetAwaiter().GetResult());
             Assert.True(indexer.AllItemsPublished);
 
             var failure = Assert.IsType<JsonSparseIndex>(indexer).Failure;

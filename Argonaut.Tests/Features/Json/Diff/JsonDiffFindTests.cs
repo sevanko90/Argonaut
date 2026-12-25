@@ -4,6 +4,7 @@ using Argonaut.Features.Json;
 using Argonaut.Features.Json.Diff;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Find;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json.Diff;
 
@@ -61,9 +62,8 @@ public class JsonDiffFindTests
         await vm.LoadAsync(leftPath, rightPath);
         try { await vm.IndexingTask; } catch { }
 
-        // Same wait JsonDiffContextTests uses: the growth monitor's final rebuild resumes on a
-        // pool thread with no dispatcher installed, so the scan's own task is not enough to
-        // know the rows have settled. See IndexGrowthMonitor.FinalRefreshTask.
+        // Same wait JsonDiffContextTests uses: the growth monitor's final rebuild runs after
+        // the scan's own task completes, so that task is not enough to know the rows have settled. See IndexGrowthMonitor.FinalRefreshTask.
         await vm.FinalRefreshTask;
 
         var statuses = new List<string?>();
@@ -125,10 +125,7 @@ public class JsonDiffFindTests
     /// <summary>The final count lands once both scans finish, which is a beat after the press.</summary>
     private static async Task AssertSettlesOnAsync(Harness h, string expected)
     {
-        for (int i = 0; i < 200 && !h.Statuses.Contains(expected); i++)
-            await Task.Delay(10);
-
-        Assert.Contains(expected, h.Statuses);
+        await WaitUntilAsync(() => h.Statuses.Contains(expected), $"the status \"{expected}\"");
     }
 
     /// <summary>Waits until the status has reported a total, whatever position it is at - i.e.
@@ -138,10 +135,7 @@ public class JsonDiffFindTests
         string total = $"of {stops} rows";
         bool Reported() => h.Statuses.Exists(s => s is not null && s.EndsWith(total, StringComparison.Ordinal));
 
-        for (int i = 0; i < 200 && !Reported(); i++)
-            await Task.Delay(10);
-
-        Assert.True(Reported(), $"No status reported {stops} stops; last was '{(h.Statuses.Count > 0 ? h.Statuses[^1] : null)}'.");
+        await WaitUntilAsync(Reported, $"a status reporting {stops} stops");
     }
 
     /// <summary>What the document actually held, for an assertion that is about to fail on a

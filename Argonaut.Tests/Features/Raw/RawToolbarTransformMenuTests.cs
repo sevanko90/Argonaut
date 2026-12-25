@@ -9,6 +9,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -78,7 +79,7 @@ public sealed class RawToolbarTransformMenuTests
         Assert.Contains("RFC 8259", ToolTip.GetTip(item) as string);
 
         item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        await WaitAsync(() => !vm.IsTransforming && DocumentText(vm) != "<order id=\\\"5\\\"/>");
+        await WaitUntilAsync(() => !vm.IsTransforming && DocumentText(vm) != "<order id=\\\"5\\\"/>");
 
         Assert.Equal("<order id=\"5\"/>", DocumentText(vm));
         window.Close();
@@ -128,7 +129,7 @@ public sealed class RawToolbarTransformMenuTests
 
         var item = menu.Items.OfType<MenuItem>().Single(i => (string?)i.Header == preset);
         item.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
-        await WaitAsync(() => !vm.IsTransforming && DocumentText(vm) != "a\nb\n");
+        await WaitUntilAsync(() => !vm.IsTransforming && DocumentText(vm) != "a\nb\n");
 
         Assert.Equal(expected, DocumentText(vm));
         window.Close();
@@ -150,12 +151,4 @@ public sealed class RawToolbarTransformMenuTests
         window.Close();
     }
 
-    private static async Task WaitAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            await Task.Delay(10);
-        }
-    }
 }

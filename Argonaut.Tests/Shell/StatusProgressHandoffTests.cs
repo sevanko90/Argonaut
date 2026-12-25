@@ -24,8 +24,7 @@ namespace Argonaut.Tests.Shell;
 /// progress updates just before indexing completes, so one could still be sitting in the
 /// dispatcher queue when the document published its final text - and land after it.
 ///
-/// These run on the headless dispatcher (unlike MainWindowViewModelTests, which is deliberately
-/// dispatcher-free) because the bug lives entirely in the ordering of posted work: a fake that
+/// These need the real dispatcher because the bug lives entirely in the ordering of posted work: a fake that
 /// never drains the queue would pass no matter what the shell did.
 /// </summary>
 public sealed class StatusProgressHandoffTests : IDisposable

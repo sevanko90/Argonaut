@@ -225,8 +225,8 @@ This is not the threading rule above (nothing is off-thread); it is re-entrancy.
 chosen synchronously, then hand the *acting on it* to `UiDeferral.AfterCurrentInput` so it runs a dispatcher
 turn later. Real bug: picking "Open schema folder…" in the schema flyout closed the flyout inline and crashed
 the app on the next commit (`JsonToolbarViewModel.SelectedSchemaIndex`,
-`SchemaRootPickerViewModel.SelectedPick`). Tests drive the deferral through `UiDeferral.PostOverride` via
-`DeferredUiScope`, which keeps view-model tests dispatcher-free.
+`SchemaRootPickerViewModel.SelectedPick`). Tests run that turn with
+`Dispatcher.UIThread.RunJobs()`.
 
 ## Render only draws: work a surface does while painting acts outside the pass (`RowSurface.OutsideRenderPass`)
 
@@ -278,16 +278,25 @@ worked, which hid it.
   is the pattern - load `{ "separator": ", " }` and assert it equals `new Recipe { Separator = ", " }`.
 - The settings blocks (`ISettingsBlock`) are all settable classes already; keep new ones that way.
 
-## Headless UI tests: `[AvaloniaFact]`, never `HeadlessUnitTestSession`
+## Tests run on the UI thread, every one of them
 
-A test that needs the UI thread is marked `[AvaloniaFact]` or `[AvaloniaTheory]`
-(`Avalonia.Headless.XUnit`): it runs on Avalonia's headless UI thread, and xUnit awaits the whole
-async test. `HeadlessUnitTestSession.Dispatch` is banned (`Argonaut.Tests/BannedSymbols.txt`, a
-build error): an async body handed to it without a result binds to `Dispatch<TResult>(Func<TResult>)`
-and completes at its first `await`, so every assertion after that could not fail the test.
+`[assembly: AvaloniaTestFramework]` (`Argonaut.Tests/AssemblyInfo.cs`) runs every test, plain `[Fact]` and
+`[Theory]` included, on Avalonia's headless UI thread, so what a test awaits resumes there exactly as it does
+in the app. `[AvaloniaFact]` means the same and is not needed. `UiThreadTests` fails if that is ever lost.
 
-- **Let the UI catch up with `HeadlessUi.PumpAsync`** (`using static Argonaut.Tests.Support.HeadlessUi;`),
-  never a file-local copy.
+Why: view models are safe because loading, reading and closing share one thread. Tests without that thread
+resumed on pool threads, where a close could release a mapping under a read and end the whole run (exit 134).
+
+- **Load, use and close a document on the test's own thread.** Never `Task.Run(vm.Dispose)`: the app does not
+  close from a pool thread, and doing so brings that race back.
+- **Wait for a condition with `HeadlessUi.WaitUntilAsync`** (`using static Argonaut.Tests.Support.HeadlessUi;`),
+  never a fixed delay or a file-local loop. It fails naming the condition. `PumpAsync` is for letting a view
+  lay out. To hold work in progress, use a gate (`GrowingByteSource`), not an input large enough to be slow.
+- **Never block the test's thread on work that has to come back to it** (`.Result`, `.Wait()`): it deadlocks,
+  as it would in the app. Blocking on an index's own scan task is safe, as it runs wholly on the pool; a wrapper such as
+  `Assert.ThrowsAnyAsync(...)` around it is not.
+- `HeadlessUnitTestSession.Dispatch` is banned (`Argonaut.Tests/BannedSymbols.txt`, a build error): an async
+  body handed to it without a result completes at its first `await`, so later assertions could not fail.
 - **A new test for a race or a teardown ordering must be seen to fail without its fix** before it is
   trusted. A test that passes vacuously looks exactly like one that passes.
 

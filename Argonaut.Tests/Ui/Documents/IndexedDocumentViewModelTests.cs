@@ -2,6 +2,7 @@ using Argonaut.Engine.Detection;
 using Argonaut.Engine.Indexing;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Ui.Documents;
 
@@ -246,12 +247,4 @@ public class IndexedDocumentViewModelTests
         Assert.False(doc.CompletedWasCalled);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, int timeoutMs = 2000)
-    {
-        var start = Environment.TickCount64;
-        while (!condition() && Environment.TickCount64 - start < timeoutMs)
-            await Task.Delay(5);
-
-        Assert.True(condition());
-    }
 }

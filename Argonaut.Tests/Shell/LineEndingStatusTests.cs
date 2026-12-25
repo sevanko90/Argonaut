@@ -8,6 +8,7 @@ using Argonaut.Shell;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Shell;
 
@@ -86,7 +87,7 @@ public class LineEndingStatusTests : IDisposable
         Assert.Null(vm.LineEndingLabel);
 
         detector.Complete(new LineEndingTally(0, 0, 5, 5, true));
-        await WaitForAsync(() => vm.LineEndingLabel is not null);
+        await WaitUntilAsync(() => vm.LineEndingLabel is not null);
 
         Assert.Equal("CR", vm.LineEndingLabel);
     }
@@ -128,7 +129,7 @@ public class LineEndingStatusTests : IDisposable
         Assert.Null(vm.LineEndingLabel);
 
         await vm.SwitchViewAsync(FileTypeDetector.FileKind.Unidentified);
-        await WaitForAsync(() => vm.LineEndingLabel is not null);
+        await WaitUntilAsync(() => vm.LineEndingLabel is not null);
 
         Assert.Single(detector.Asked);
         Assert.Equal("LF", vm.LineEndingLabel);
@@ -238,12 +239,6 @@ public class LineEndingStatusTests : IDisposable
         string path = Path.Combine(tempDir, name);
         File.WriteAllText(path, "{\"a\":1}\n");
         return path;
-    }
-
-    private static async Task WaitForAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-            await Task.Delay(10);
     }
 
     /// <summary>A document that writes line breaks: records the counts it is given, and holds a

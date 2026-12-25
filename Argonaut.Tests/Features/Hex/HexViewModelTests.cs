@@ -248,8 +248,11 @@ public sealed class HexViewModelTests
         var hex = new HexViewModel();
         await hex.LoadAsync(origin);
 
-        var closing = Task.Run(hex.Dispose, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.Same(closing, await Task.WhenAny(closing, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken)));
+        // A close that waited for the stream would block this thread, so the stream ends itself.
+        using var endStream = new Timer(_ => source.Seal(), null, TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
+        hex.Dispose();
+
+        Assert.False(source.LengthSettled, "Dispose() waited for the stream to end");
         Assert.Equal(0, hex.Length);
     }
 }

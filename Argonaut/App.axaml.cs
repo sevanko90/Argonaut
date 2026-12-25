@@ -57,6 +57,26 @@ public partial class App : Application
         AvaloniaXamlLoader.Load(this);
     }
 
+    /// <summary>
+    /// Ends the process from .NET when macOS asked the app to quit - Quit in the Dock or the menu,
+    /// or logging out. Left to itself, AppKit calls C's <c>exit</c> once the app agrees to go, which
+    /// takes the runtime down before it has shut down: Avalonia's native library then calls back
+    /// into it as it is unloaded, and the runtime aborts - "quit unexpectedly", on every quit.
+    /// <see cref="Environment.Exit"/> shuts the runtime down first. Subscribe this after anything
+    /// else that acts on <c>Exit</c>: nothing after it runs. Closing the window does not come this
+    /// way; <c>Main</c> returns.
+    /// </summary>
+    private static void EndProcessOnceQuit(IClassicDesktopStyleApplicationLifetime desktop)
+    {
+        bool quitRequested = false;
+        desktop.ShutdownRequested += (_, _) => quitRequested = true;
+        desktop.Exit += (_, e) =>
+        {
+            if (quitRequested)
+                Environment.Exit(e.ApplicationExitCode);
+        };
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
         log.Write($"OnFrameworkInitializationCompleted: ApplicationLifetime={ApplicationLifetime?.GetType().Name}");
@@ -67,6 +87,8 @@ public partial class App : Application
             // handed down to what uses it.
             var settings = SettingsStore.Open(AppDataPaths.SettingsFile, AppDataPaths.SettingsSeedFile);
             desktop.Exit += (_, _) => settings.Save();
+            if (OperatingSystem.IsMacOS())
+                EndProcessOnceQuit(desktop);
 
             var launcher = SystemLaunchers.ForThisBuild();
             var schemaCatalog = new JsonSchemaCatalog(JsonSchemaCatalog.BundledDirectoryBesideApp, AppDataPaths.SchemasDirectory,

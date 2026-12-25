@@ -105,9 +105,13 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
         }
     }
 
+    /// <summary>Where the unquoted value at <paramref name="start"/> ends. A colon or a slash ends
+    /// a value but cannot be stepped over by the next read, as a comma is, so one standing where a
+    /// value should - text that is not JSON - is taken as part of it: a value that ended where it
+    /// started would be read again for ever.</summary>
     private long BareValueEnd(long start)
     {
-        long at = start;
+        long at = Peek(start) is (byte)':' or (byte)'/' ? start + 1 : start;
         while (true)
         {
             var span = source.GetContiguousSpan(at, ReadStride);

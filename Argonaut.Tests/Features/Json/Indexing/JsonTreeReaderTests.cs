@@ -35,6 +35,50 @@ public class JsonTreeReaderTests
         AssertCursorMatchesModel(json, new Random(defaultDepth), defaultDepth, seekStride: 1);
     }
 
+    /// <summary>Text that is not JSON is still shown, so every child read from it has to move on:
+    /// one that ends where it starts is found again for ever, and a seek past it never returns.</summary>
+    [Theory]
+    [InlineData("[Report, 25 Dec 2026 at 11:33 UTC Page 11 of 21 {\"a\": 1}, \"last\"]")]
+    [InlineData("{\"a\": 1, printed at 11:33 \"b\": 2, \"last\": 3}")]
+    [InlineData("{\"a\":: 1, \"last\": 3}")]
+    [InlineData("{\"a\": , \"b\": / 2, \"last\": }")]
+    [InlineData("[1 / 2, a/b, ,, : :, \"last\"]")]
+    [InlineData(": \"last\"")]
+    [InlineData("/")]
+    public void TextThatIsNotJsonIsWalkedAndSoughtToTheEnd(string text)
+    {
+        byte[] json = System.Text.Encoding.UTF8.GetBytes(text);
+        var source = new MemoryByteSource(json);
+        var sparse = JsonSparseIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.ThrowsAny<Exception>(() => sparse.IndexingTask.GetAwaiter().GetResult());
+        var cursor = new TreeCursor(sparse.Structure, new JsonTreeReader(source), new TreeExpandState(9));
+
+        // Walked first, and counted: a reader that does not move on fails here rather than hanging
+        // the seeks below.
+        var rows = new List<Row>();
+        for (bool more = cursor.MoveToStart(); more; more = cursor.MoveNext())
+        {
+            rows.Add(Describe(cursor.Current));
+            Assert.True(rows.Count <= json.Length, "The walk is not moving on through the document.");
+        }
+
+        Assert.True(cursor.MoveToEnd());
+        Assert.Equal(rows[^1], Describe(cursor.Current));
+
+        for (long offset = 0; offset < json.Length; offset++)
+        {
+            Assert.True(cursor.SeekTo(offset));
+            Assert.Contains(Describe(cursor.Current), rows);
+        }
+
+        int last = text.IndexOf("\"last\"", StringComparison.Ordinal);
+        if (last >= 0)
+        {
+            Assert.True(cursor.SeekTo(last));
+            Assert.Equal(last, cursor.Current.Start);
+        }
+    }
+
     private static void AssertCursorMatchesModel(byte[] json, Random random, int defaultDepth, int seekStride)
     {
         var model = new JsonModel(json);

@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
 using Argonaut.Engine.Indexing;
+using Argonaut.Features.Json.Indexing;
 using Argonaut.Features.Json.Preview;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
@@ -320,9 +321,7 @@ public sealed class JsonArrayTableViewModel : IndexedDocumentViewModel
     protected override void OnIndexingFailed(IndexFailure? failure)
     {
         IndexFailure = failure;
-        StatusDetail = failure is { } f
-            ? $"indexing stopped — {f.ItemsIndexed:N0} items indexed"
-            : "indexing failed";
+        StatusDetail = JsonFailureText.Describe(failure, locate: false);
     }
 
     /// <summary>

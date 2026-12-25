@@ -25,7 +25,7 @@ public sealed class JsonTreeText(IByteSource bytes, SparseContainerIndex index, 
     public IByteSource Bytes => bytes;
 
     /// <summary>Where a member's name ends - one past its closing quote.</summary>
-    public long NameEnd(in TreeRow row) => reader.StringEnd(row.Node.RowStart);
+    public long NameEnd(in TreeRow row) => reader.NameEnd(row.Node.RowStart, row.Node.ValueStart);
 
     /// <summary>The raw bytes of a member's name between its quotes, or empty for a row without
     /// one. For matching against a schema, not for display.</summary>
@@ -38,8 +38,10 @@ public sealed class JsonTreeText(IByteSource bytes, SparseContainerIndex index, 
         return bytes.RequireContiguous(start, (int)(NameEnd(row) - 1 - start));
     }
 
+    /// <summary>Whether the row shows a name. By what was read, not by what holds it: text that
+    /// is not JSON has values without names in objects, and named ones in arrays.</summary>
     public static bool HasName(in TreeRow row)
-        => row.ParentKind == (byte)JsonTokenKind.StartObject && row.Shape != TreeRowShape.Close;
+        => row.Node.RowStart != row.Node.ValueStart && row.Shape != TreeRowShape.Close;
 
     /// <summary>The raw bytes of a member's name between its quotes, for a node read as a child of
     /// an object - its row starts at the name. Empty for a node without one.</summary>
@@ -49,7 +51,7 @@ public sealed class JsonTreeText(IByteSource bytes, SparseContainerIndex index, 
             return ReadOnlySpan<byte>.Empty;
 
         long start = member.RowStart + 1;
-        return bytes.RequireContiguous(start, (int)(reader.StringEnd(member.RowStart) - 1 - start));
+        return bytes.RequireContiguous(start, (int)(reader.NameEnd(member.RowStart, member.ValueStart) - 1 - start));
     }
 
     /// <summary>A member's name as shown, escapes kept as written, for a node read as a child of
@@ -60,7 +62,7 @@ public sealed class JsonTreeText(IByteSource bytes, SparseContainerIndex index, 
             return null;
 
         long start = member.RowStart + 1;
-        return DisplayText.Read(bytes, start, (int)(reader.StringEnd(member.RowStart) - 1 - start), out _);
+        return DisplayText.Read(bytes, start, (int)(reader.NameEnd(member.RowStart, member.ValueStart) - 1 - start), out _);
     }
 
     /// <summary>What a node's value shows on its own, as a table cell does: a scalar as written

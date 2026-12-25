@@ -881,8 +881,11 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Single(ResponseFiles());
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntil(() => loaded.Count == 2);
 
+        // For the status, which the shell sets last: the loader is called before that.
+        await WaitUntil(() => vm.RequestEditor?.StatusText?.StartsWith("Response from") == true);
+
+        Assert.Equal(2, loaded.Count);
         Assert.Equal(1, fetcher.Sent);
         var reopened = Assert.IsType<HttpResponseOrigin>(loaded[1]);
         Assert.Equal("{\"n\":1}", File.ReadAllText(Assert.Single(ResponseFiles())));

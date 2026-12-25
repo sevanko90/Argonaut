@@ -35,7 +35,7 @@ public static class JsonTreePaths
                 continue;
             }
 
-            string label = row.ParentKind == (byte)JsonTokenKind.StartArray
+            string label = row.ParentKind == (byte)JsonTokenKind.StartArray || !JsonTreeText.HasName(row)
                 ? $"[{row.Ordinal}]"
                 : JsonPathSyntax.FormatMember(DecodedName(row, text));
             segments.Add(new TreePathSegment(label[0] == '[' ? label : "." + label, row.Start));
@@ -129,7 +129,7 @@ public static class JsonTreePaths
         {
             var asRow = new TreeRow(child.IsContainer ? TreeRowShape.Open : TreeRowShape.Leaf, child, child.RowStart, 0, 0,
                 (byte)JsonTokenKind.StartObject, obj.ValueStart, IsExpanded: false);
-            if (JsonUnescape.EqualsDecodedUtf8(text.NameBytes(asRow), nameUtf8))
+            if (JsonTreeText.HasName(asRow) && JsonUnescape.EqualsDecodedUtf8(text.NameBytes(asRow), nameUtf8))
                 return child;
 
             position = text.End(child);

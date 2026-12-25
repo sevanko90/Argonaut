@@ -48,6 +48,8 @@ public sealed class JsonTreePainter(JsonTreeText text, IReadOnlyList<IValueHintP
         // showing it moves nothing.
         if (nameTruncated)
             runs.Add(new TreeRun(NameTruncatedNote(nameLength), TreeRunStyle.Note));
+        if (kind == JsonTokenKind.Invalid)
+            runs.Add(new TreeRun(row.Node.ValueEnd == row.Node.ValueStart ? "no value" : "not JSON", TreeRunStyle.Note));
         if (valueTruncated)
             runs.Add(new TreeRun(ByteLengthText.Format(valueLength), TreeRunStyle.Note));
 

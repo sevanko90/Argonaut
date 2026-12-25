@@ -4,6 +4,7 @@ using Argonaut.Features.Json;
 using Argonaut.Features.Json.Indexing;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Tests.Support;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -54,8 +55,7 @@ public sealed class JsonKeptStructureTests : IDisposable
         using var vm = NewViewModel();
         await vm.LoadAsync(new FileByteOrigin(path));
         await Assert.ThrowsAnyAsync<Exception>(() => vm.IndexingTask);
-        for (int i = 0; i < 500 && vm.IndexFailure is null; i++)
-            await Task.Delay(10, TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => vm.IndexFailure is not null);
 
         Assert.Equal("not valid JSON from line 2, column 6 — everything is still shown and searchable, but may be misread after that point",
             vm.StatusDetail);

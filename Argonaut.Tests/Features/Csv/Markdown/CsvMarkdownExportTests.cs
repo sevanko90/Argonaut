@@ -2,6 +2,7 @@ using System.Text;
 using Argonaut.Engine.Bytes;
 using Argonaut.Features.Csv;
 using Argonaut.Features.Csv.Markdown;
+using Argonaut.Tests.Support;
 
 namespace Argonaut.Tests.Features.Csv.Markdown;
 
@@ -14,9 +15,7 @@ public class CsvMarkdownExportTests
         var vm = new CsvViewModel(exportDestination: destination);
         await vm.LoadAsync(new MemoryByteOrigin(Encoding.UTF8.GetBytes(csv), "people.csv"), (byte)',');
         await vm.IndexingTask;
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (!vm.IsIndexed && waited.ElapsedMilliseconds < 2000)
-            await Task.Delay(5);
+        await HeadlessUi.WaitUntilAsync(() => vm.IsIndexed);
 
         return vm;
     }

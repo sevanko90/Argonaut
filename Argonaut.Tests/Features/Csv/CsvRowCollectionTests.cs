@@ -10,7 +10,7 @@ namespace Argonaut.Tests.Features.Csv;
 /// Verifies CsvRowCollection: row-number/cell mapping through a dataStartIndex offset (the
 /// "first row is header" tickbox), Count adjusting with that offset, and SetDataStartIndex
 /// invalidating the cache and raising Reset. Indexing is always run to completion before
-/// construction so the growth-timer path (which needs an Avalonia dispatcher) never starts.
+/// construction so the growth-timer path never starts.
 /// </summary>
 public class CsvRowCollectionTests
 {

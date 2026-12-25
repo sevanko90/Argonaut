@@ -28,7 +28,8 @@ namespace Argonaut.Tests.Ui.Documents;
 /// the scan let go - correct then, and exactly the coupling that has now been removed.)
 ///
 /// Every assertion is still ultimately one thing: <see cref="IDisposable.Dispose"/> returns
-/// promptly and nothing throws or crashes. Content sizes are chosen so LoadAsync's initial-batch
+/// promptly and nothing throws or crashes. It is called on the UI thread, where the app closes
+/// documents; a close that never returns blocks the run, and CI's hang timeout names the test. Content sizes are chosen so LoadAsync's initial-batch
 /// wait returns while a real background scan is still provably running, mirroring
 /// JsonDiffSessionTests' "immediate dispose lands mid-scan" technique.
 /// </summary>
@@ -133,18 +134,6 @@ public class DocumentDisposalLifecycleTests
     /// open too.</summary>
     private static GrowingByteOrigin StillIndexingRaw() => StillIndexing(LargeRaw(), "large.txt");
 
-    /// <summary>Runs <paramref name="dispose"/> on a background thread and asserts it completes
-    /// within <paramref name="timeoutMs"/> - the "does not hang" half of every test here. Any
-    /// exception thrown by Dispose itself (the "does not crash" half) propagates as a normal
-    /// assertion failure via the awaited task.</summary>
-    private static async Task DisposeWithTimeoutAsync(Action dispose, int timeoutMs = 10_000)
-    {
-        var task = Task.Run(dispose);
-        var finished = await Task.WhenAny(task, Task.Delay(timeoutMs));
-        Assert.True(ReferenceEquals(finished, task), "Dispose() did not return within the timeout - it hung.");
-        await task; // rethrows if Dispose faulted
-    }
-
     /// <summary>Blocks a search scan inside its first window until released - same technique as
     /// SearchSessionTests.BlockingMatcher, used here to force a deterministic interleaving:
     /// the scan is provably still holding a span over the mapping when Dispose is called.</summary>
@@ -183,12 +172,12 @@ public class DocumentDisposalLifecycleTests
 
         matcher.Entered.Wait();
 
-        var disposeTask = Task.Run(dispose);
-
-        var finished = await Task.WhenAny(disposeTask, Task.Delay(10_000));
-        Assert.True(ReferenceEquals(finished, disposeTask),
+        // On this thread, as the app closes. If Dispose joined the wedged scan it would block here,
+        // so a timer lets the scan go after ten seconds and the assertion below reports it.
+        using var unwedge = new Timer(_ => matcher.Release.Set(), null, TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
+        dispose();
+        Assert.False(matcher.Release.IsSet,
             "Dispose() did not return while a search scan was wedged - document teardown is still waiting on search.");
-        await disposeTask; // rethrows if Dispose faulted
 
         // Only now let the scan go: it must finish on its own terms, reading a mapping the
         // just-disposed document never owned.
@@ -207,7 +196,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexing(LargeJson(), "large.json"));
         Assert.False(vm.IndexingTask.IsCompleted); // sanity: indexing genuinely still running
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -244,7 +233,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexing(LargeXml(), "large.xml"));
         Assert.False(vm.IndexingTask.IsCompleted);
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -274,7 +263,7 @@ public class DocumentDisposalLifecycleTests
         {
             var vm = new XmlViewModel(new XmlViewSettings());
             await vm.LoadAsync(path);
-            await DisposeWithTimeoutAsync(vm.Dispose);
+            vm.Dispose();
             vm.Dispose();
         }
         finally
@@ -290,7 +279,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexingCsv(), (byte)',');
         Assert.False(vm.IndexingTask.IsCompleted);
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -320,7 +309,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexing(LargeNdJson(), "large.ndjson"));
         Assert.False(vm.IndexingTask.IsCompleted);
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -356,7 +345,7 @@ public class DocumentDisposalLifecycleTests
             vm.LoadSelectedLine(0);
             await Task.Delay(20, cancellationToken: TestContext.Current.CancellationToken); // let the nested JsonViewModel.LoadAsync start
 
-            await DisposeWithTimeoutAsync(vm.Dispose);
+            vm.Dispose();
         }
         finally
         {
@@ -371,7 +360,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexingRaw());
         Assert.False(vm.IndexingTask.IsCompleted);
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -431,7 +420,7 @@ public class DocumentDisposalLifecycleTests
             0, bytes.Length, "$");
         Assert.False(vm.IndexingTask.IsCompleted); // sanity: the walk genuinely still running
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -442,7 +431,7 @@ public class DocumentDisposalLifecycleTests
         await vm.LoadAsync(StillIndexing(LargeJson(), "left.json"), StillIndexing(LargeJson(), "right.json"));
         Assert.False(vm.IndexingTask.IsCompleted);
 
-        await DisposeWithTimeoutAsync(vm.Dispose);
+        vm.Dispose();
         Assert.True(vm.IndexingTask.IsCompleted);
     }
 
@@ -503,7 +492,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
                 await vm.LoadAsync(path);
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally { File.Delete(path); }
@@ -514,7 +503,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new CsvViewModel();
                 await vm.LoadAsync(path, (byte)',');
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally { File.Delete(path); }
@@ -525,7 +514,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new NdJsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
                 await vm.LoadAsync(path);
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally { File.Delete(path); }
@@ -536,7 +525,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new RawViewModel(new RawViewSettings());
                 await vm.LoadAsync(path);
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally { File.Delete(path); }
@@ -547,7 +536,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new JsonArrayTableViewModel(new JsonViewSettings());
                 await vm.LoadAsync(path, 0, new FileInfo(path).Length, "$");
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally { File.Delete(path); }
@@ -559,7 +548,7 @@ public class DocumentDisposalLifecycleTests
             {
                 var vm = new JsonDiffViewModel(new JsonViewSettings());
                 await vm.LoadAsync(leftPath, rightPath);
-                await DisposeWithTimeoutAsync(vm.Dispose);
+                vm.Dispose();
                 vm.Dispose();
             }
             finally

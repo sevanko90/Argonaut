@@ -5,6 +5,7 @@ using Argonaut.Features.Json;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Features.NdJson;
 using Argonaut.Tests.Support;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Engine.Bytes;
 
@@ -135,8 +136,7 @@ public class ByteOriginTests
 
     private static async Task<JsonViewModel> WaitForLineDocumentAsync(NdJsonViewModel vm)
     {
-        for (int i = 0; i < 200 && vm.SelectedLineJsonViewModel is null; i++)
-            await Task.Delay(10);
+        await WaitUntilAsync(() => vm.SelectedLineJsonViewModel is not null);
 
         Assert.NotNull(vm.SelectedLineJsonViewModel);
         return vm.SelectedLineJsonViewModel!;

@@ -5,6 +5,7 @@ using Argonaut.Engine.Selection;
 using Argonaut.Features.Raw;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -58,14 +59,6 @@ public sealed class RawSaveTests : IDisposable
         Assert.True(vm.TypeText(typed));
         Assert.True(vm.IsDirty);
         return vm;
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-            await Task.Delay(10);
-
-        Assert.True(condition());
     }
 
     [Fact]
@@ -286,7 +279,7 @@ public sealed class RawSaveTests : IDisposable
         {
             var replacer = new GatedReplacer();
             var saving = vm.SaveAsync(origin, replacer, progress: null, CancellationToken.None);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => replacer.WriteStarted.IsSet);
 
             Assert.True(vm.IsSaving);
             Assert.False(vm.CanSave);
@@ -318,7 +311,7 @@ public sealed class RawSaveTests : IDisposable
         var replacer = new GatedReplacer { SlowWrites = true };
         replacer.Release.Set();
         var saving = vm.SaveAsync(origin, replacer, progress: null, CancellationToken.None);
-        replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+        await WaitUntilAsync(() => replacer.WriteStarted.IsSet);
 
         vm.Dispose();
         var result = await saving;
@@ -350,7 +343,7 @@ public sealed class RawSaveTests : IDisposable
             var replacer = new GatedReplacer { SlowWrites = true };
             replacer.Release.Set();
             var saving = vm.SaveAsync(origin, replacer, progress: null, stopping.Token);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => replacer.WriteStarted.IsSet);
 
             stopping.Cancel();
             var result = await saving;
@@ -390,7 +383,7 @@ public sealed class RawSaveTests : IDisposable
             var replacer = new GatedReplacer { SlowWrites = true };
             replacer.Release.Set();
             var saving = vm.SaveAsync(new FileByteOrigin(copyPath), replacer, progress: null, stopping.Token);
-            replacer.WriteStarted.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
+            await WaitUntilAsync(() => replacer.WriteStarted.IsSet);
 
             stopping.Cancel();
             var result = await saving;

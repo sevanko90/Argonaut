@@ -8,6 +8,7 @@ using Argonaut.Ui.Notifications;
 using Argonaut.Ui.TableGrid;
 
 using Argonaut.Ui.Tree;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json.ArrayTable;
 
@@ -171,19 +172,11 @@ public class JsonArrayTableViewModelTests
         => WithDocument("[1, 2 Page 11:33, 3, 4]", async document =>
         {
             await Assert.ThrowsAnyAsync<Exception>(() => document.IndexingTask);
-            await WaitUntil(() => document.IndexFailure is not null);
+            await WaitUntilAsync(() => document.IndexFailure is not null);
 
             Assert.Equal(4, document.RowCount);
             Assert.Equal("not valid JSON — everything is still shown and searchable, but may be misread", document.StatusDetail);
         });
-
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        for (int i = 0; i < 500 && !condition(); i++)
-            await Task.Delay(10);
-
-        Assert.True(condition());
-    }
 
     [Fact]
     public Task PickingByPropertyAgain_RestoresTheValueColumn()

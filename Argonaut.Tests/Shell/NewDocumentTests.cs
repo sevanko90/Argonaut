@@ -3,6 +3,7 @@ using Argonaut.Engine.Settings;
 using Argonaut.Features.Raw;
 using Argonaut.Shell;
 using Argonaut.Tests.Support;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Shell;
 
@@ -16,14 +17,6 @@ public class NewDocumentTests
         new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult(clipboard is null ? null : Encoding.UTF8.GetBytes(clipboard)));
 
-    private static async Task<bool> EventuallyAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-            await Task.Delay(10);
-
-        return condition();
-    }
-
     [Fact]
     public async Task ANewDocument_IsEmptyRawText_InEditMode()
     {
@@ -35,7 +28,7 @@ public class NewDocumentTests
         Assert.Null(raw.Origin!.Locator);
         Assert.Equal("Untitled", raw.Origin.DisplayName);
         Assert.Equal(0, raw.Origin.AvailableLength);
-        Assert.True(await EventuallyAsync(() => raw.IsEditing));
+        await WaitUntilAsync(() => raw.IsEditing);
     }
 
     [Fact]
@@ -44,7 +37,7 @@ public class NewDocumentTests
         var shell = Shell();
         await shell.NewDocumentAsync();
         var raw = Assert.IsType<RawViewModel>(shell.CurrentDocument);
-        Assert.True(await EventuallyAsync(() => raw.IsEditing));
+        await WaitUntilAsync(() => raw.IsEditing);
 
         Assert.True(raw.TypeText("hello"));
 
@@ -63,7 +56,7 @@ public class NewDocumentTests
 
         var raw = Assert.IsType<RawViewModel>(shell.CurrentDocument);
         Assert.True(raw.Origin!.StartsEditable);
-        Assert.True(await EventuallyAsync(() => raw.IsEditing));
+        await WaitUntilAsync(() => raw.IsEditing);
     }
 
     [Fact]

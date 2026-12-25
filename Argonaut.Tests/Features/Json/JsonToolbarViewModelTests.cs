@@ -4,6 +4,7 @@ using Argonaut.Ui.Hints;
 using Argonaut.Features.Json.Schema;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.ViewModels;
+using Avalonia.Threading;
 
 namespace Argonaut.Tests.Features.Json;
 
@@ -16,10 +17,6 @@ public sealed class JsonToolbarViewModelTests : IDisposable
 {
     private readonly string schemaDirectory;
 
-    /// <summary>Acting on a schema/type pick is deferred a dispatcher turn (see
-    /// <see cref="UiDeferral"/>); this stands in for that turn.</summary>
-    private readonly DeferredUiScope ui = new();
-
     public JsonToolbarViewModelTests()
     {
         schemaDirectory = Path.Combine(Path.GetTempPath(), "ArgonautTests", Guid.NewGuid().ToString("N"));
@@ -27,7 +24,6 @@ public sealed class JsonToolbarViewModelTests : IDisposable
 
     public void Dispose()
     {
-        ui.Dispose();
         try { if (Directory.Exists(schemaDirectory)) Directory.Delete(schemaDirectory, recursive: true); }
         catch { /* best-effort test cleanup */ }
     }
@@ -139,12 +135,11 @@ public sealed class JsonToolbarViewModelTests : IDisposable
     }
 
     /// <summary>Sets the bound index and lets the deferred work run: the setter defers acting on
-    /// the choice by a turn (see <see cref="UiDeferral"/>), which the running app's dispatcher does
-    /// for free and a test has to do by hand.</summary>
+    /// the choice by a turn (see <see cref="UiDeferral"/>).</summary>
     private void SelectSchema(JsonToolbarViewModel toolbar, int index)
     {
         toolbar.SelectedSchemaIndex = index;
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
     }
 
     private static void Match(JsonSchemaSettings settings, params string[] documentKeys)
@@ -242,7 +237,7 @@ public sealed class JsonToolbarViewModelTests : IDisposable
 
         var picker = toolbar.SchemaRootPicker;
         picker.SelectedPick = picker.Picks.First(p => p.IsSelectable);
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
 
         Assert.False(toolbar.IsSchemaFlyoutOpen);
     }
@@ -515,7 +510,7 @@ public sealed class JsonToolbarViewModelTests : IDisposable
         Assert.Equal(0, opened);
         Assert.True(toolbar.IsSchemaFlyoutOpen);
 
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(1, opened);
         Assert.False(toolbar.IsSchemaFlyoutOpen);
@@ -535,7 +530,7 @@ public sealed class JsonToolbarViewModelTests : IDisposable
 
         Assert.Null(schemaSettings.SelectedEntry);
 
-        ui.Pump();
+        Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(entry, schemaSettings.SelectedEntry);
     }
@@ -556,11 +551,9 @@ public sealed class JsonToolbarViewModelTests : IDisposable
     }
 
     /// <summary>The combo setter fires SelectAsync without awaiting it (a property setter can't),
-    /// so tests have to wait for the parse to land. Its continuation comes back through the
-    /// stand-in dispatcher, so the whole update - the document and everything that reacts to
-    /// it - has been applied on this thread by the time this returns.</summary>
-    private Task WaitForDocumentAsync(JsonSchemaSettings settings)
-        => ui.PumpUntilAsync(() => settings.Document is not null);
+    /// so tests have to wait for the parse to land.</summary>
+    private static Task WaitForDocumentAsync(JsonSchemaSettings settings)
+        => HeadlessUi.WaitUntilAsync(() => settings.Document is not null);
 
     [Fact]
     public void ExpandDepthIndex_Set_InvokesCallback()

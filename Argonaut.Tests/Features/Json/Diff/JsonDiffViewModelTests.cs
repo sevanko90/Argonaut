@@ -4,6 +4,7 @@ using Argonaut.Engine.Indexing.Trees;
 using Argonaut.Features.Json;
 using Argonaut.Features.Json.Diff;
 using Argonaut.Tests.Support;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Json.Diff;
 
@@ -21,19 +22,10 @@ public class JsonDiffViewModelTests
         return path;
     }
 
-    private static async Task WaitForAsync(Func<bool> condition, int timeoutMs = 5000)
-    {
-        var start = Environment.TickCount64;
-        while (!condition() && Environment.TickCount64 - start < timeoutMs)
-            await Task.Delay(10);
-
-        Assert.True(condition());
-    }
-
     /// <summary>
-    /// Loads and waits for the comparison to settle. With no dispatcher installed the growth
-    /// monitor's final refresh - which swaps the preview for the merged tree - resumes on a pool
-    /// thread, so the scan's own task is not enough; <c>FinalRefreshTask</c> is.
+    /// Loads and waits for the comparison to settle. The growth monitor's
+    /// final refresh - which swaps the preview for the merged tree - runs after the scan's own task
+    /// completes, so that task is not enough; <c>FinalRefreshTask</c> is.
     /// </summary>
     private static async Task<(JsonDiffViewModel Vm, string LeftPath, string RightPath)> LoadAsync(string leftJson, string rightJson)
     {
@@ -92,7 +84,7 @@ public class JsonDiffViewModelTests
         try
         {
             // MonitorIndexing's continuation races the test; poll for its status write.
-            await WaitForAsync(() => vm.StatusDetail.Contains("added"));
+            await WaitUntilAsync(() => vm.StatusDetail.Contains("added"));
 
             Assert.Contains("1 added", vm.StatusDetail);
             Assert.Contains("1 removed", vm.StatusDetail);
@@ -141,7 +133,7 @@ public class JsonDiffViewModelTests
         var (vm, l, r) = await LoadAsync("""{"ok":1}""", "{\"broken\": tru");
         try
         {
-            await WaitForAsync(() => vm.IndexFailure is not null);
+            await WaitUntilAsync(() => vm.IndexFailure is not null);
             Assert.StartsWith("Right file:", vm.IndexFailure!.Message);
         }
         finally
@@ -175,7 +167,7 @@ public class JsonDiffViewModelTests
         var (vm, l, r) = await LoadAsync("""{"a":[1,2,3]}""", """{"a":[1,2,3]}""");
         try
         {
-            await WaitForAsync(() => vm.StatusDetail.Contains("identical"));
+            await WaitUntilAsync(() => vm.StatusDetail.Contains("identical"));
         }
         finally
         {
@@ -193,7 +185,7 @@ public class JsonDiffViewModelTests
 
             // The pair identifies the document, so it belongs in the title once - the status
             // bar is left to say what the comparison found.
-            await WaitForAsync(() => vm.StatusDetail.Contains("modified"));
+            await WaitUntilAsync(() => vm.StatusDetail.Contains("modified"));
             Assert.DoesNotContain(Path.GetFileName(l), vm.StatusDetail);
             Assert.DoesNotContain(Path.GetFileName(r), vm.StatusDetail);
         }

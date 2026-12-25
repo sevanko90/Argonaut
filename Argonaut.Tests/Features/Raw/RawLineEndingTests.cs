@@ -4,6 +4,7 @@ using Argonaut.Engine.Detection;
 using Argonaut.Engine.Saving;
 using Argonaut.Features.Raw;
 using Argonaut.Ui.Documents;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Features.Raw;
 
@@ -256,14 +257,6 @@ public sealed class RawLineEndingTests : IDisposable
         var bytes = new byte[source.AvailableLength];
         source.CopyTo(0, bytes);
         return Encoding.UTF8.GetString(bytes);
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        for (int i = 0; i < 200 && !condition(); i++)
-            await Task.Delay(10);
-
-        Assert.True(condition());
     }
 
     private sealed class FailingCommitReplacer : IFileReplacer

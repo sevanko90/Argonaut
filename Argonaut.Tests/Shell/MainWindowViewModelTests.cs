@@ -16,6 +16,7 @@ using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
 using Argonaut.Ui.Notifications;
 using Argonaut.Ui.ViewModels;
+using static Argonaut.Tests.Support.HeadlessUi;
 
 namespace Argonaut.Tests.Shell;
 
@@ -352,7 +353,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         await vm.CloseFileAsync();
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntil(() => opened.Count == 2);
+        await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(path), opened[1].FilePathOf());
     }
@@ -510,7 +511,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         File.Move(before, after);
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntil(() => opened.Count == 2);
+        await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(after), opened[1].FilePathOf());
         Assert.Equal(Path.GetFullPath(after), Assert.Single(vm.RecentSources).LocationText);
@@ -774,7 +775,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         await vm.CloseFileAsync();
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntil(() => loaded.Count == 2);
+        await WaitUntilAsync(() => loaded.Count == 2);
         await vm.CloseFileAsync();
 
         Assert.Empty(asked);
@@ -845,7 +846,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         editor.UrlText = "https://x.test/huge";
 
         var sending = editor.SendAsync();
-        await WaitUntil(() => editor.IsSending);
+        await WaitUntilAsync(() => editor.IsSending);
         editor.Stop();
         await sending;
 
@@ -883,7 +884,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
 
         // For the status, which the shell sets last: the loader is called before that.
-        await WaitUntil(() => vm.RequestEditor?.StatusText?.StartsWith("Response from") == true);
+        await WaitUntilAsync(() => vm.RequestEditor?.StatusText?.StartsWith("Response from") == true);
 
         Assert.Equal(2, loaded.Count);
         Assert.Equal(1, fetcher.Sent);
@@ -1078,7 +1079,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         Assert.Null(vm.RequestEditor);
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntil(() => loaded.Count == 2);
+        await WaitUntilAsync(() => loaded.Count == 2);
 
         Assert.Equal("https://x.test/a?b=1", vm.RequestEditor!.UrlText);
         Assert.Equal(2, fetcher.Sent.Count);
@@ -1720,14 +1721,6 @@ public sealed class MainWindowViewModelTests : IDisposable
         }
     }
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        for (int i = 0; i < 500 && !condition(); i++)
-            await Task.Delay(10);
-
-        Assert.True(condition());
-    }
-
     /// <summary>
     /// Waits for the reload a filter change started to replace <paramref name="shown"/> with the
     /// selection it found - not for the reload's load: the shell calls the loader before it adopts
@@ -1735,7 +1728,7 @@ public sealed class MainWindowViewModelTests : IDisposable
     /// waited for the load could read the excerpt label while it still described the old selection.
     /// </summary>
     private static Task WaitForReload(MainWindowViewModel vm, SelectionByteOrigin shown)
-        => WaitUntil(() => vm.Selection is { } selection && !ReferenceEquals(selection, shown));
+        => WaitUntilAsync(() => vm.Selection is { } selection && !ReferenceEquals(selection, shown));
 
     private MainWindowViewModel CreateFollowingViewModel(FakeFilterFiles filters, List<string> loaded)
         => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),

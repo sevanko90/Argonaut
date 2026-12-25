@@ -53,6 +53,7 @@ public static class JsonPathSyntax
         JsonTokenKind.Number => "a number",
         JsonTokenKind.True or JsonTokenKind.False => "a boolean",
         JsonTokenKind.Null => "null",
+        JsonTokenKind.Invalid => "not JSON",
         _ => kind.ToString()
     };
 

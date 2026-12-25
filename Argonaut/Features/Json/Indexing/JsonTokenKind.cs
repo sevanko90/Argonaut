@@ -15,5 +15,9 @@ public enum JsonTokenKind
     Number,
     True,
     False,
-    Null
+    Null,
+
+    /// <summary>Text standing where a value should that is not JSON: a run of unquoted text that
+    /// is no number or keyword, or nothing at all after a member's name.</summary>
+    Invalid,
 }

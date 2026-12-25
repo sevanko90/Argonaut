@@ -43,7 +43,9 @@ public sealed class JsonKeptStructure
 /// becomes a separator only once something follows it. A comma that the closing bracket follows
 /// is a trailing comma (JSONC, which the tree reads) and separates nothing, so each one is held
 /// until the next bracket or comma shows whether content came between. The same content test
-/// tells an empty container from one with a single child.
+/// tells an empty container from one with a single child. In text that is not JSON a child may
+/// also follow another with no comma; <see cref="JsonMissingSeparators"/> finds those places, so
+/// that children are numbered as the tree reads them.
 ///
 /// It does not validate: brackets are counted, not matched. Validation runs beside it on its
 /// own thread (<see cref="JsonDocumentValidator"/>), holding no memory, and its failure - with the
@@ -71,6 +73,9 @@ public sealed class JsonSparseIndex : ITreeIndex
     // Scan state carried from block to block - see ProcessBlock.
     private long pendingSeparator = -1;
     private bool contentSinceMark;
+    private JsonMissingSeparators missingSeparators;
+
+    // By depth: the document level is 0, and an open container's own entry is at its depth.
     private bool[] frameHasContent = new bool[64];
     private int depth;
     private long strayClose = -1;
@@ -302,9 +307,18 @@ public sealed class JsonSparseIndex : ITreeIndex
         // A truncated document ends inside containers. They end where the data does - so the index
         // is complete, and nothing has to scan to the end of the file to find where they stop -
         // and the scan still fails, so the document is reported as broken.
+        // A slash that ends the last block is only known to begin no comment by the block after it.
+        gathered.Fill((byte)' ');
+        classifier.Classify(gathered, out var afterLast);
+        ProcessBlock(gathered, afterLast, offset);
+
+        // What came after the last bracket or comma is the innermost one's last child.
+        if (contentSinceMark)
+            MarkContent();
+
         int unclosed = depth;
         while (depth > 0)
-            builder.Close(offset, isEmpty: !frameHasContent[--depth]);
+            builder.Close(offset, isEmpty: !frameHasContent[depth--]);
 
         builder.Complete(offset);
         progressReporter?.Report("Indexing", offset, offset);
@@ -323,8 +337,18 @@ public sealed class JsonSparseIndex : ITreeIndex
     /// </summary>
     private void ProcessBlock(ReadOnlySpan<byte> block, in JsonBlockMasks masks, long blockOffset)
     {
-        ulong structural = masks.Open | masks.Close | masks.Comma;
+        ulong missing = missingSeparators.Next(masks, out bool missingBefore);
+        ulong structural = masks.Open | masks.Close | masks.Comma | missing;
         int previous = -1;
+
+        if (masks.FollowsLoneSlash)
+        {
+            if (contentSinceMark)
+                MarkContent();
+            if (missingBefore)
+                StartUnseparatedChild(blockOffset - 1);
+            contentSinceMark = true;
+        }
 
         while (structural != 0)
         {
@@ -341,14 +365,20 @@ public sealed class JsonSparseIndex : ITreeIndex
             long position = blockOffset + bit;
             ulong mask = 1UL << bit;
 
+            if ((missing & mask) != 0)
+            {
+                StartUnseparatedChild(position);
+                contentSinceMark = true;
+            }
+
             if ((masks.Open & mask) != 0)
             {
                 MarkContent(); // the container is itself content in its parent
                 byte kind = block[bit] == (byte)'{' ? (byte)JsonTokenKind.StartObject : (byte)JsonTokenKind.StartArray;
                 builder.Open(position, kind);
-                if (depth == frameHasContent.Length)
+                if (++depth == frameHasContent.Length)
                     Array.Resize(ref frameHasContent, frameHasContent.Length * 2);
-                frameHasContent[depth++] = false;
+                frameHasContent[depth] = false;
                 contentSinceMark = false;
             }
             else if ((masks.Close & mask) != 0)
@@ -363,15 +393,15 @@ public sealed class JsonSparseIndex : ITreeIndex
                 }
 
                 pendingSeparator = -1; // nothing followed it: a trailing comma
-                bool isEmpty = !frameHasContent[--depth];
+                bool isEmpty = !frameHasContent[depth--];
                 builder.Close(position + 1, isEmpty);
                 contentSinceMark = true; // the closed container is content in its parent
             }
-            else
+            else if ((masks.Comma & mask) != 0)
             {
-                // A comma with no content since the last one (",,") is not JSON; the held one
-                // is kept and this one dropped, and validation reports the error.
-                if (pendingSeparator < 0)
+                // A comma with no content since the last one (",,"), or before any content, is
+                // not JSON; it separates nothing, and validation reports the error.
+                if (pendingSeparator < 0 && frameHasContent[depth])
                     pendingSeparator = position + 1;
                 contentSinceMark = false;
             }
@@ -381,12 +411,19 @@ public sealed class JsonSparseIndex : ITreeIndex
             contentSinceMark = true;
     }
 
+    /// <summary>A child starts at <paramref name="start"/> with no comma before it: it is held as a
+    /// comma would be, unless one is held already or nothing came before.</summary>
+    private void StartUnseparatedChild(long start)
+    {
+        if (pendingSeparator < 0 && frameHasContent[depth])
+            pendingSeparator = start;
+    }
+
     /// <summary>Content has appeared in the innermost container since its last mark, so a held
     /// comma does separate two children.</summary>
     private void MarkContent()
     {
-        if (depth > 0)
-            frameHasContent[depth - 1] = true;
+        frameHasContent[depth] = true;
 
         if (pendingSeparator >= 0)
         {

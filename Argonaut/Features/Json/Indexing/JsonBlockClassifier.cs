@@ -26,6 +26,16 @@ internal struct JsonBlockMasks
     /// included. Bytes up to 0x20 count as whitespace: outside a string only the four JSON
     /// whitespace characters are legal there, and inside one the quotes already mark it.</summary>
     public ulong Content;
+
+    /// <summary><c>:</c> outside strings and comments.</summary>
+    public ulong Colon;
+
+    /// <summary>Bytes of a string, its opening quote included and its closing quote not.</summary>
+    public ulong InString;
+
+    /// <summary>The last byte of the block before was a slash that began no comment, which only
+    /// this block could tell: content that block did not report.</summary>
+    public bool FollowsLoneSlash;
 }
 
 /// <summary>
@@ -92,6 +102,7 @@ internal struct JsonBlockClassifier
         ulong backslash = Match(v0, v1, v2, v3, (byte)'\\');
         ulong slash = Match(v0, v1, v2, v3, (byte)'/');
         ulong comma = Match(v0, v1, v2, v3, (byte)',');
+        ulong colon = Match(v0, v1, v2, v3, (byte)':');
 
         // [ and { (and ] and }) differ only in bit 0x20, and nothing else maps onto them when
         // that bit is set, so one compare finds each pair.
@@ -124,6 +135,8 @@ internal struct JsonBlockClassifier
         masks.Close = close & ~insideString;
         masks.Comma = comma & ~insideString;
         masks.Content = ~blank;
+        masks.Colon = colon & ~insideString;
+        masks.InString = insideString;
         return true;
     }
 
@@ -161,6 +174,7 @@ internal struct JsonBlockClassifier
 
             if (insideString)
             {
+                masks.InString |= bit;
                 if (b > 0x20)
                     masks.Content |= bit;
                 if (escapesNext)
@@ -170,6 +184,7 @@ internal struct JsonBlockClassifier
                 else if (b == (byte)'"')
                 {
                     insideString = false;
+                    masks.InString &= ~bit;
                     masks.Quote |= bit;
                 }
 
@@ -192,7 +207,24 @@ internal struct JsonBlockClassifier
                     continue;
                 }
 
-                // A lone slash is not JSON; leave it to validation and read on.
+                // A lone slash is not JSON. It is still content, reported now that it is known
+                // to begin no comment.
+                if (i == 0)
+                    masks.FollowsLoneSlash = true;
+                else
+                    masks.Content |= bit >> 1;
+            }
+
+            // A backslash escapes the byte after it outside a string too, as on the vector path,
+            // where the escapes are found before the strings are.
+            if (escapesNext)
+            {
+                escapesNext = false;
+                if (b is (byte)'"' or (byte)'\\')
+                {
+                    masks.Content |= bit;
+                    continue;
+                }
             }
 
             switch (b)
@@ -203,6 +235,15 @@ internal struct JsonBlockClassifier
                 case (byte)'"':
                     insideString = true;
                     masks.Quote |= bit;
+                    masks.InString |= bit;
+                    masks.Content |= bit;
+                    break;
+                case (byte)'\\':
+                    escapesNext = true;
+                    masks.Content |= bit;
+                    break;
+                case (byte)':':
+                    masks.Colon |= bit;
                     masks.Content |= bit;
                     break;
                 case (byte)'{' or (byte)'[':

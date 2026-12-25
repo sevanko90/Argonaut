@@ -1,5 +1,6 @@
 using System;
 using System.Buffers;
+using System.Linq;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Indexing.Trees;
 
@@ -21,9 +22,14 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
 
     private const int ReadStride = 4096;
 
-    private static readonly SearchValues<byte> Whitespace = SearchValues.Create(" \t\r\n"u8);
+    /// <summary>What <see cref="JsonBlockClassifier"/> takes as blank: every byte up to a
+    /// space.</summary>
+    private static readonly SearchValues<byte> Blank = SearchValues.Create(Enumerable.Range(0, 0x21).Select(b => (byte)b).ToArray());
     private static readonly SearchValues<byte> StringStops = SearchValues.Create("\"\\"u8);
-    private static readonly SearchValues<byte> BareValueEnds = SearchValues.Create(" \t\r\n,:]}/"u8);
+
+    /// <summary>What may end a bare run: blanks, brackets, a comma, a quote, a slash.</summary>
+    private static readonly SearchValues<byte> BareRunStops =
+        SearchValues.Create([.. Enumerable.Range(0, 0x21).Select(b => (byte)b), .. ",[]{}\"/"u8]);
 
     public byte DocumentKind => Document;
 
@@ -31,22 +37,38 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
     {
         child = default;
         long at = SkipTrivia(position);
-        if (Peek(at) == (byte)',')
+        int next = Peek(at);
+
+        // One comma joins two children. More, or a closing bracket with nothing open, are not
+        // JSON and hold nothing to show; the index passes over them too.
+        while (next == (byte)',' || (containerKind == Document && next is (byte)'}' or (byte)']'))
+        {
             at = SkipTrivia(at + 1);
+            next = Peek(at);
+        }
 
         closeStart = at;
-        int next = Peek(at);
         if (next is < 0 or (byte)'}' or (byte)']')
             return false;
 
         long rowStart = at;
-        if (containerKind == (byte)JsonTokenKind.StartObject && next == (byte)'"')
+        long stringEnd = -1;
+        while (next == (byte)'"')
         {
-            at = SkipTrivia(StringEnd(at));
-            if (Peek(at) == (byte)':')
-                at = SkipTrivia(at + 1);
+            // Settled first, then the peeks at the end of the data, so a name is only ever left
+            // without its colon or its value when nothing more can arrive.
+            bool settled = source.LengthSettled;
+            stringEnd = StringEnd(at);
+            long colon = SkipTrivia(stringEnd);
+            int joining = Peek(colon);
+            if (joining < 0 && !settled && at == rowStart && containerKind == (byte)JsonTokenKind.StartObject)
+                return false;
+            if (joining != (byte)':')
+                break;
+
+            at = SkipTrivia(colon + 1);
             next = Peek(at);
-            if (next < 0)
+            if (next < 0 && !settled)
                 return false;
         }
 
@@ -55,11 +77,11 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
         {
             (byte)'{' => new TreeNode(rowStart, at, -1, IsContainer: true, (byte)JsonTokenKind.StartObject),
             (byte)'[' => new TreeNode(rowStart, at, -1, IsContainer: true, (byte)JsonTokenKind.StartArray),
-            (byte)'"' => new TreeNode(rowStart, at, StringEnd(at), IsContainer: false, (byte)JsonTokenKind.String),
-            (byte)'t' => new TreeNode(rowStart, at, BareValueEnd(at), IsContainer: false, (byte)JsonTokenKind.True),
-            (byte)'f' => new TreeNode(rowStart, at, BareValueEnd(at), IsContainer: false, (byte)JsonTokenKind.False),
-            (byte)'n' => new TreeNode(rowStart, at, BareValueEnd(at), IsContainer: false, (byte)JsonTokenKind.Null),
-            _ => new TreeNode(rowStart, at, BareValueEnd(at), IsContainer: false, (byte)JsonTokenKind.Number),
+            (byte)'"' => new TreeNode(rowStart, at, stringEnd, IsContainer: false, (byte)JsonTokenKind.String),
+
+            // A name with nothing after its colon.
+            < 0 or (byte)',' or (byte)'}' or (byte)']' => new TreeNode(rowStart, at, at, IsContainer: false, (byte)JsonTokenKind.Invalid),
+            _ => BareRun(rowStart, at),
         };
         return true;
     }
@@ -105,25 +127,173 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
         }
     }
 
-    /// <summary>Where the unquoted value at <paramref name="start"/> ends. A colon or a slash ends
-    /// a value but cannot be stepped over by the next read, as a comma is, so one standing where a
-    /// value should - text that is not JSON - is taken as part of it: a value that ended where it
-    /// started would be read again for ever.</summary>
-    private long BareValueEnd(long start)
+    /// <summary>One past the closing quote of a member's name, given where its row and its value
+    /// start. Text that is not JSON can join more than one string to a value with colons; all of
+    /// them are the name then, so that none of the text goes unshown.</summary>
+    public long NameEnd(long rowStart, long valueStart)
     {
-        long at = Peek(start) is (byte)':' or (byte)'/' ? start + 1 : start;
+        long end = StringEnd(rowStart);
+        while (true)
+        {
+            // Almost every name: nothing but the colon and a space before the value.
+            if (valueStart - end <= 2)
+                return end;
+
+            long next = SkipTrivia(SkipTrivia(end) + 1);
+            if (next >= valueStart)
+                return end;
+
+            end = StringEnd(next);
+        }
+    }
+
+    /// <summary>
+    /// The unquoted value starting at <paramref name="start"/>: a number or keyword, or a run of
+    /// text that is not JSON, taken whole - words, blanks and all - up to the next string,
+    /// bracket or comma. Never empty, so the next read moves on past it.
+    /// </summary>
+    private TreeNode BareRun(long rowStart, long start)
+    {
+        long at = start;
+        long end;
         while (true)
         {
             var span = source.GetContiguousSpan(at, ReadStride);
             if (span.IsEmpty)
-                return at;
+            {
+                end = at;
+                break;
+            }
 
-            int stop = span.IndexOfAny(BareValueEnds);
-            if (stop >= 0)
-                return at + stop;
+            int stop = span.IndexOfAny(BareRunStops);
+            if (stop < 0)
+            {
+                at += span.Length;
+                continue;
+            }
 
-            at += span.Length;
+            at += stop;
+            if (span[stop] == (byte)'"')
+            {
+                if (IsEscaped(at, start))
+                {
+                    at++;
+                    continue;
+                }
+
+                end = at;
+                break;
+            }
+
+            if (span[stop] is (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
+            {
+                end = at;
+                break;
+            }
+
+            // Blanks, a comment or a lone slash: the run goes on if more of it follows.
+            long next = SkipTrivia(at);
+            if (next == at)
+            {
+                at++;
+                continue;
+            }
+
+            if (Peek(next) is < 0 or (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)'"')
+            {
+                end = at;
+                break;
+            }
+
+            at = next;
         }
+
+        return new TreeNode(rowStart, start, end, IsContainer: false, (byte)BareKind(start, end));
+    }
+
+    /// <summary>Whether an odd run of backslashes stands right before <paramref name="at"/>, as
+    /// far back as <paramref name="floor"/>.</summary>
+    private bool IsEscaped(long at, long floor)
+    {
+        long backslash = at;
+        while (backslash > floor && source.ByteAt(backslash - 1) == (byte)'\\')
+            backslash--;
+
+        return ((at - backslash) & 1) != 0;
+    }
+
+    private JsonTokenKind BareKind(long start, long end)
+    {
+        // A value reaching the end of data still arriving may be cut short, so it is taken for
+        // what it begins as.
+        if (!source.LengthSettled && end >= source.AvailableLength)
+        {
+            return source.ByteAt(start) switch
+            {
+                (byte)'t' => JsonTokenKind.True,
+                (byte)'f' => JsonTokenKind.False,
+                (byte)'n' => JsonTokenKind.Null,
+                (byte)'-' or (>= (byte)'0' and <= (byte)'9') => JsonTokenKind.Number,
+                _ => JsonTokenKind.Invalid,
+            };
+        }
+
+        switch (source.ByteAt(start))
+        {
+            case (byte)'t':
+                return Is(start, end, "true"u8) ? JsonTokenKind.True : JsonTokenKind.Invalid;
+            case (byte)'f':
+                return Is(start, end, "false"u8) ? JsonTokenKind.False : JsonTokenKind.Invalid;
+            case (byte)'n':
+                return Is(start, end, "null"u8) ? JsonTokenKind.Null : JsonTokenKind.Invalid;
+            default:
+                return IsNumber(start, end) ? JsonTokenKind.Number : JsonTokenKind.Invalid;
+        }
+    }
+
+    private bool Is(long start, long end, ReadOnlySpan<byte> keyword)
+        => end - start == keyword.Length && source.RequireContiguous(start, keyword.Length).SequenceEqual(keyword);
+
+    /// <summary>Whether the bytes are a number by JSON's grammar.</summary>
+    private bool IsNumber(long start, long end)
+    {
+        long at = start;
+        if (Peek(at) == (byte)'-')
+            at++;
+
+        long whole = at;
+        at = DigitsEnd(at, end);
+        if (at == whole || (at - whole > 1 && source.ByteAt(whole) == (byte)'0'))
+            return false;
+
+        if (at < end && source.ByteAt(at) == (byte)'.')
+        {
+            long fraction = ++at;
+            at = DigitsEnd(at, end);
+            if (at == fraction)
+                return false;
+        }
+
+        if (at < end && source.ByteAt(at) is (byte)'e' or (byte)'E')
+        {
+            at++;
+            if (at < end && source.ByteAt(at) is (byte)'+' or (byte)'-')
+                at++;
+            long exponent = at;
+            at = DigitsEnd(at, end);
+            if (at == exponent)
+                return false;
+        }
+
+        return at == end;
+    }
+
+    private long DigitsEnd(long at, long end)
+    {
+        while (at < end && source.ByteAt(at) is >= (byte)'0' and <= (byte)'9')
+            at++;
+
+        return at;
     }
 
     /// <summary>The first byte at or after <paramref name="at"/> that is not whitespace or part
@@ -136,7 +306,7 @@ public sealed class JsonTreeReader(IByteSource source) : ITreeFormatReader
             if (span.IsEmpty)
                 return at;
 
-            int content = span.IndexOfAnyExcept(Whitespace);
+            int content = span.IndexOfAnyExcept(Blank);
             if (content < 0)
             {
                 at += span.Length;

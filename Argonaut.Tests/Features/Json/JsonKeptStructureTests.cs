@@ -48,6 +48,20 @@ public sealed class JsonKeptStructureTests : IDisposable
     }
 
     [Fact]
+    public async Task ADocumentThatIsNotValidJson_SaysWhereAndThatTheRestIsShown()
+    {
+        File.WriteAllText(path, "{\"a\": 1,\n\"b\": oops,\n\"c\": 3}");
+        using var vm = NewViewModel();
+        await vm.LoadAsync(new FileByteOrigin(path));
+        await Assert.ThrowsAnyAsync<Exception>(() => vm.IndexingTask);
+        for (int i = 0; i < 500 && vm.IndexFailure is null; i++)
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+
+        Assert.Equal("not valid JSON from line 2, column 6 — everything is still shown and searchable, but may be misread after that point",
+            vm.StatusDetail);
+    }
+
+    [Fact]
     public async Task LoadAsync_OverAnOriginAlreadyIndexed_ReusesItsStructure()
     {
         File.WriteAllText(path, Document(5000));

@@ -399,13 +399,12 @@ public sealed class JsonViewModel : TreeDocumentViewModel
         base.DisposeCore();
     }
 
-    /// <summary>Indexing stopped early (failure, or cancellation on <paramref name="failure"/> null).</summary>
+    /// <summary>The document is not valid JSON or could not be read, or indexing was cancelled
+    /// (<paramref name="failure"/> null).</summary>
     protected override void OnIndexingFailed(IndexFailure? failure)
     {
         IndexFailure = failure;
-        StatusDetail = failure is { } f
-            ? $"indexing stopped at line {f.Line?.ToString("N0") ?? "?"}, column {f.Column?.ToString("N0") ?? "?"} — {f.ItemsIndexed:N0} tokens shown"
-            : "indexing failed";
+        StatusDetail = JsonFailureText.Describe(failure);
     }
 
     /// <summary>

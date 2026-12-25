@@ -28,6 +28,22 @@ public class JsonBlockClassifierTests
         Assert.False(vector.IsCommentAware);
     }
 
+    [Fact]
+    public void VectorAndScalarPathsAgreeOnTextThatIsNotJson()
+    {
+        for (int seed = 0; seed < 200; seed++)
+        {
+            var vector = default(JsonBlockClassifier);
+            var scalar = JsonBlockClassifier.CommentAware();
+            foreach (var block in Blocks(BrokenJson.Soup(new Random(seed), pieces: 200, slashes: false)))
+            {
+                vector.Classify(block, out var fromVector);
+                scalar.Classify(block, out var fromScalar);
+                Assert.Equal(fromScalar, fromVector);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(1, false)]
     [InlineData(2, false)]

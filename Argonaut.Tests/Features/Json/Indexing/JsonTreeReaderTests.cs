@@ -35,8 +35,9 @@ public class JsonTreeReaderTests
         AssertCursorMatchesModel(json, new Random(defaultDepth), defaultDepth, seekStride: 1);
     }
 
-    /// <summary>Text that is not JSON is still shown, so every child read from it has to move on:
-    /// one that ends where it starts is found again for ever, and a seek past it never returns.</summary>
+    /// <summary>Text that is not JSON is still shown, so every child read from it has to move on -
+    /// one that ends where it starts is found again for ever, and a seek past it never returns -
+    /// and the index has to number children as the reader reads them.</summary>
     [Theory]
     [InlineData("[Report, 25 Dec 2026 at 11:33 UTC Page 11 of 21 {\"a\": 1}, \"last\"]")]
     [InlineData("{\"a\": 1, printed at 11:33 \"b\": 2, \"last\": 3}")]
@@ -45,37 +46,109 @@ public class JsonTreeReaderTests
     [InlineData("[1 / 2, a/b, ,, : :, \"last\"]")]
     [InlineData(": \"last\"")]
     [InlineData("/")]
+    [InlineData("{\"a\": 1} {\"b\": 2}]] [\"last\"]")]
+    [InlineData("{\"a\": \"b\": {\"c\": 1}, \"last\":")]
     public void TextThatIsNotJsonIsWalkedAndSoughtToTheEnd(string text)
     {
         byte[] json = System.Text.Encoding.UTF8.GetBytes(text);
-        var source = new MemoryByteSource(json);
-        var sparse = JsonSparseIndex.StartIndexing(source, cancellationToken: TestContext.Current.CancellationToken);
-        Assert.ThrowsAny<Exception>(() => sparse.IndexingTask.GetAwaiter().GetResult());
-        var cursor = new TreeCursor(sparse.Structure, new JsonTreeReader(source), new TreeExpandState(9));
+        AssertSeeksAgreeWithTheWalk(json);
 
-        // Walked first, and counted: a reader that does not move on fails here rather than hanging
+        int last = text.IndexOf("\"last\"", StringComparison.Ordinal);
+        if (last >= 0)
+        {
+            var cursor = CursorOver(json, new MemoryByteSource(json));
+            Assert.True(cursor.SeekTo(last));
+            Assert.Equal(last, cursor.Current.Start);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnyTextIsNumberedByTheIndexAsTheReaderReadsIt(bool slashes)
+    {
+        for (int seed = 0; seed < 1500; seed++)
+        {
+            byte[] text = BrokenJson.Soup(new Random(seed), pieces: 5 + (seed % 90), slashes);
+            try
+            {
+                AssertSeeksAgreeWithTheWalk(text);
+            }
+            catch (Exception ex)
+            {
+                Assert.Fail($"Seed {seed}: {System.Text.Encoding.UTF8.GetString(text)}\n{ex.Message}");
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("12", JsonTokenKind.Number)]
+    [InlineData("-0.5e+3", JsonTokenKind.Number)]
+    [InlineData("true", JsonTokenKind.True)]
+    [InlineData("null", JsonTokenKind.Null)]
+    [InlineData("012", JsonTokenKind.Invalid)]
+    [InlineData("1.", JsonTokenKind.Invalid)]
+    [InlineData("1 2", JsonTokenKind.Invalid)]
+    [InlineData("truely", JsonTokenKind.Invalid)]
+    [InlineData("Page 11 of 21", JsonTokenKind.Invalid)]
+    [InlineData("at 11:33 a/b", JsonTokenKind.Invalid)]
+    public void ARunOfUnquotedTextIsOneValue(string value, JsonTokenKind kind)
+    {
+        byte[] json = System.Text.Encoding.UTF8.GetBytes($"[ {value} /* note */ , 2]");
+        var cursor = CursorOver(json, new MemoryByteSource(json));
+
+        Assert.True(cursor.MoveToStart());
+        Assert.True(cursor.MoveNext());
+        Assert.Equal((2, 2 + value.Length), (cursor.Current.Node.ValueStart, cursor.Current.Node.ValueEnd));
+        Assert.Equal(kind, (JsonTokenKind)cursor.Current.Node.FormatKind);
+    }
+
+    private static TreeCursor CursorOver(byte[] json, IByteSource source)
+    {
+        var sparse = JsonSparseIndex.StartIndexing(source, promotionBytes: 8, checkpointBytes: 4);
+        try
+        {
+            sparse.IndexingTask.GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (ex is JsonDocumentInvalidException or InvalidDataException)
+        {
+            // Not JSON, which is the point; the index covers it all the same.
+        }
+
+        Assert.Equal(json.Length, sparse.Structure.ScannedTo);
+        return new TreeCursor(sparse.Structure, new JsonTreeReader(source), new TreeExpandState(99));
+    }
+
+    private static void AssertSeeksAgreeWithTheWalk(byte[] json)
+    {
+        var cursor = CursorOver(json, new MemoryByteSource(json));
+
+        // Walked first, and counted - a byte opens at most a container, of two rows: a reader that does not move on fails here rather than hanging
         // the seeks below.
         var rows = new List<Row>();
         for (bool more = cursor.MoveToStart(); more; more = cursor.MoveNext())
         {
             rows.Add(Describe(cursor.Current));
-            Assert.True(rows.Count <= json.Length, "The walk is not moving on through the document.");
+            Assert.True(rows.Count <= (2 * json.Length) + 1, "The walk is not moving on through the document.");
         }
 
-        Assert.True(cursor.MoveToEnd());
-        Assert.Equal(rows[^1], Describe(cursor.Current));
+        var backward = new List<Row>();
+        for (bool more = cursor.MoveToEnd(); more; more = cursor.MovePrevious())
+            backward.Add(Describe(cursor.Current));
+        backward.Reverse();
+        Assert.Equal(rows, backward);
 
-        for (long offset = 0; offset < json.Length; offset++)
+        // A seek lands on a row of the walk, and each row's own start leads back to it.
+        for (long offset = 0; offset < json.Length && rows.Count > 0; offset++)
         {
             Assert.True(cursor.SeekTo(offset));
             Assert.Contains(Describe(cursor.Current), rows);
         }
 
-        int last = text.IndexOf("\"last\"", StringComparison.Ordinal);
-        if (last >= 0)
+        foreach (var row in rows.Where(r => !r.IsClose && r.Start < json.Length))
         {
-            Assert.True(cursor.SeekTo(last));
-            Assert.Equal(last, cursor.Current.Start);
+            Assert.True(cursor.SeekTo(row.Start));
+            Assert.Equal(row, Describe(cursor.Current));
         }
     }
 

@@ -10,6 +10,7 @@ using Argonaut.Features.Xml;
 using Argonaut.Shell;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
+using Avalonia.Headless.XUnit;
 
 namespace Argonaut.Tests.Shell;
 
@@ -64,7 +65,10 @@ public class DocumentViewCatalogTests
     public void Options_ListTheTreesFirst()
         => Assert.Equal(["JSON", "NDJSON", "XML", "CSV", "TSV", "Raw text", "Hex", "Image"], DocumentViewCatalog.Options.Select(o => o.DisplayName).ToList());
 
-    [Theory]
+    // On the UI thread, as the app loads and closes documents: a view model reads its mapping there
+    // after an await, which is safe only because closing cannot happen meanwhile. Without one, the
+    // close below could release the mapping under that read and take the test process down.
+    [AvaloniaTheory]
     [InlineData(FileTypeDetector.FileKind.Json, typeof(JsonViewModel))]
     [InlineData(FileTypeDetector.FileKind.Ndjson, typeof(NdJsonViewModel))]
     [InlineData(FileTypeDetector.FileKind.Csv, typeof(CsvViewModel))]
@@ -90,7 +94,7 @@ public class DocumentViewCatalogTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task LoadAsync_Tsv_UsesTabDelimiter()
     {
         string path = WriteTempFile("a\tb\tc\n1\t2\t3\n");
@@ -108,7 +112,7 @@ public class DocumentViewCatalogTests
         }
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task LoadAsync_Csv_UsesCommaDelimiter()
     {
         string path = WriteTempFile("a,b,c\n1,2,3\n");

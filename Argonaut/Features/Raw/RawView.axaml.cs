@@ -3,6 +3,7 @@ using System.Linq;
 using System.ComponentModel;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Interactivity;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
 using Avalonia.Controls.Primitives;
@@ -304,6 +305,19 @@ public partial class RawView : UserControl
     /// <see cref="UiDeferral.AfterCurrentInput"/>.
     /// </summary>
     private void OnToolbarChoiceMade(object? sender, EventArgs e) => UiDeferral.AfterCurrentInput(() => Surface.Focus());
+
+    /// <summary>Focus goes back to the text, where the fix is typed.</summary>
+    private void OnSyntaxProblemClick(object? sender, RoutedEventArgs e)
+    {
+        (DataContext as RawViewModel)?.GoToSyntaxProblem();
+        Surface.Focus();
+    }
+
+    private void OnCheckSyntaxClick(object? sender, RoutedEventArgs e)
+    {
+        (DataContext as RawViewModel)?.CheckSyntaxNow();
+        Surface.Focus();
+    }
 
     /// <summary>A mark on the overview was clicked: put the caret on the edit it stands for.</summary>
     private void OnEditChosen(object? sender, long offset)

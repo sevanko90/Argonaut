@@ -36,6 +36,8 @@
             <SolidColorBrush x:Key="AppSearchCurrentTextBrush" Color="#1C1D21" />
             <SolidColorBrush x:Key="AppTextSelectionBrush" Color="#C2D9FF" />
             <SolidColorBrush x:Key="AppEditMarkBrush" Color="#F59E0B" />
+            <!-- Words and icons for something wrong in the document, dark enough to read small. -->
+            <SolidColorBrush x:Key="AppProblemTextBrush" Color="#B45309" />
             <SolidColorBrush x:Key="AppChipBrush" Color="#EEEFF2" />
             <!-- The faint warm wash over the bytes a struct is read from, in the hex dump. -->
             <SolidColorBrush x:Key="AppStructFillBrush" Color="#2EF2C14E" />
@@ -157,6 +159,7 @@
             <SolidColorBrush x:Key="AppSearchCurrentTextBrush" Color="#18191D" />
             <SolidColorBrush x:Key="AppTextSelectionBrush" Color="#2F5F9F" />
             <SolidColorBrush x:Key="AppEditMarkBrush" Color="#F59E0B" />
+            <SolidColorBrush x:Key="AppProblemTextBrush" Color="#F59E0B" />
             <SolidColorBrush x:Key="AppChipBrush" Color="#25262C" />
             <SolidColorBrush x:Key="AppStructFillBrush" Color="#14F2C14E" />
             <SolidColorBrush x:Key="AppChipHoverBrush" Color="#30323A" />

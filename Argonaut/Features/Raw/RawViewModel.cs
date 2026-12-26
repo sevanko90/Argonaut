@@ -5,6 +5,7 @@ using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
+using Argonaut.Engine.Checking;
 using Argonaut.Engine.Collections;
 using Argonaut.Engine.Detection;
 using Argonaut.Engine.Hints;
@@ -16,6 +17,7 @@ using Argonaut.Engine.Saving;
 using Argonaut.Engine.Search;
 using Argonaut.Engine.Settings;
 using Argonaut.Features.Json.Preview;
+using Argonaut.Features.Raw.Checking;
 using Argonaut.Features.Raw.Editing;
 using Argonaut.Features.Raw.Highlighting;
 using Argonaut.Features.Raw.Hints;
@@ -116,6 +118,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
 
     private readonly IRecipeStore? recipes;
     private readonly IReadOnlyList<IDocumentFormatter> formatters;
+    private readonly LiveSyntaxCheck syntaxCheck;
     private readonly ISystemLauncher? launcher;
 
     /// <param name="settings">Where the wrap width is remembered.</param>
@@ -126,10 +129,14 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     /// <param name="launcher">Opens the links value hints offer; null opens none.</param>
     /// <param name="formatters">The languages the Transform menu can lay a document out in; null
     /// offers none.</param>
+    /// <param name="syntaxCheckers">The languages a document is checked against while it is
+    /// edited; null checks none.</param>
+    /// <param name="syntaxCheckPause">How long edits pause before the document is checked again.</param>
     public RawViewModel(RawViewSettings settings, ProgressBoard? progressBoard = null, LineNumberingPreference? lineNumbers = null,
         IRecipeStore? recipes = null, ISystemLauncher? launcher = null,
         ILineEndingConverter? lineEndingConverter = null, LineEndingStyle? defaultLineEnding = null,
-        IReadOnlyList<IDocumentFormatter>? formatters = null)
+        IReadOnlyList<IDocumentFormatter>? formatters = null,
+        IReadOnlyList<ISyntaxChecker>? syntaxCheckers = null, TimeSpan? syntaxCheckPause = null)
     {
         this.lineEndingConverter = lineEndingConverter ?? new LineEndingConverter();
         this.defaultLineEnding = defaultLineEnding ?? LineEndingBytes.OperatingSystemDefault;
@@ -137,6 +144,8 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         this.settings = settings;
         this.recipes = recipes;
         this.formatters = formatters ?? [];
+        this.syntaxCheck = new LiveSyntaxCheck(syntaxCheckers ?? [], syntaxCheckPause ?? TimeSpan.FromMilliseconds(300));
+        this.syntaxCheck.Changed += (_, _) => AnnounceSyntaxCheck();
         this.launcher = launcher;
         this.lineNumbers = lineNumbers;
         this.progressBoard = progressBoard ?? ProgressBoard.Shared;
@@ -470,6 +479,10 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
 
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanConvertLineEndings));
+
+            // The save stopped the check; one that left the edits open wants it back.
+            if (!value && !IsDisposed)
+                RecheckSyntax();
         }
     }
 
@@ -533,6 +546,90 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
 
         IsEditing = editing;
         SyncToolbarEditing();
+        RecheckSyntax();
+    }
+
+    /// <summary>The most a document can hold and be checked without being asked: reading it all
+    /// again after every pause in typing is only unnoticeable up to a point.</summary>
+    internal long MaxLiveCheckBytes { get; init; } = 64 * 1024 * 1024;
+
+    /// <summary>The language a document too large to check by itself could be checked against.</summary>
+    private string? languageToOffer;
+
+    /// <summary>What checking the document as edited last found; null when it is not being edited,
+    /// is in no language that can be checked, or has yet to be.</summary>
+    public SyntaxCheckResult? SyntaxCheck => this.syntaxCheck.Result;
+
+    public bool IsSyntaxValid => SyntaxCheck is { Problem: null };
+
+    public bool HasSyntaxProblem => SyntaxCheck is { Problem: not null };
+
+    /// <summary>Whether to offer a check, on a document too large to be checked by itself.</summary>
+    public bool OffersSyntaxCheck => SyntaxCheck is null && this.languageToOffer is not null;
+
+    /// <summary>What the status gutter says about the document's syntax.</summary>
+    public string? SyntaxText => SyntaxCheck switch
+    {
+        { Problem: { } problem } found => $"{found.Language}, line {problem.Line:N0}",
+        { } valid => valid.Language,
+        null when this.languageToOffer is null => null,
+        null => this.syntaxCheck.IsChecking ? $"Checking {this.languageToOffer}…" : $"Check {this.languageToOffer}",
+    };
+
+    public string? SyntaxToolTip => SyntaxCheck switch
+    {
+        { Problem: { } problem } => $"Line {problem.Line:N0}: {problem.Message}\nClick to go there.",
+        { } valid => $"Valid {valid.Language}",
+        null when this.languageToOffer is null => null,
+        null => "This document is too large to check as you type. Click to check it now.",
+    };
+
+    /// <summary>Checks the document whatever its size.</summary>
+    public void CheckSyntaxNow()
+    {
+        if (IsDisposed || IsSaving || !IsEditing || this.editor is not { } editor)
+            return;
+
+        string? fileName = SyntaxFileName;
+        this.syntaxCheck.Request(() => (editor.Document.Freeze(), fileName));
+    }
+
+    /// <summary>Has the document as it is now checked, or forgets the last answer when it is not
+    /// to be checked by itself.</summary>
+    private void RecheckSyntax()
+    {
+        var document = IsEditing ? this.editor?.Document : null;
+        bool tooLarge = document?.AvailableLength > MaxLiveCheckBytes;
+        this.languageToOffer = tooLarge ? this.syntaxCheck.LanguageOf(document!, SyntaxFileName) : null;
+        if (document is not null && !tooLarge)
+            CheckSyntaxNow();
+        else
+            this.syntaxCheck.RequestStop();
+
+        AnnounceSyntaxCheck();
+    }
+
+    private string? SyntaxFileName => (Origin?.Locator as FileLocator)?.Path;
+
+    private void AnnounceSyntaxCheck()
+    {
+        OnPropertyChanged(nameof(SyntaxCheck));
+        OnPropertyChanged(nameof(IsSyntaxValid));
+        OnPropertyChanged(nameof(HasSyntaxProblem));
+        OnPropertyChanged(nameof(OffersSyntaxCheck));
+        OnPropertyChanged(nameof(SyntaxText));
+        OnPropertyChanged(nameof(SyntaxToolTip));
+    }
+
+    /// <summary>Shows what the last check found wrong, with the caret on it.</summary>
+    public void GoToSyntaxProblem()
+    {
+        if (IsDisposed || SyntaxCheck?.Problem is not { } problem || Document is not { } document || RowIndex is not { } rows)
+            return;
+
+        // The document may have been edited since, and be shorter.
+        long offset = Math.Min(problem.Offset, document.AvailableLength);
+        RevealOffset(offset, rows.RowForOffset(offset) ?? Math.Max(rows.RowCount - 1, 0));
     }
 
     /// <summary>
@@ -875,6 +972,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         RefreshCaretReadout();
 
         StatusDetail = RowsDetail();
+        RecheckSyntax();
     }
 
     private void SyncToolbarEditing()
@@ -1496,6 +1594,10 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
             var cts = CancellationTokenSource.CreateLinkedTokenSource(stopping);
             this.saveCts = cts;
 
+            // The live check reads the mapping the commit unmaps. No other starts while saving.
+            await this.syntaxCheck.StopAndWaitAsync();
+            cts.Token.ThrowIfCancellationRequested();
+
             // A conversion changes the length, and the stage is made for an exact length, so the
             // converted length is counted first - a read of the document, on the background like
             // the copy, and joined by disposal the same way.
@@ -1646,6 +1748,8 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     private void ReopenOver(IByteOrigin destination, int? rewrapWanted, long caretOffset)
     {
         bool wasEditing = IsEditing;
+        this.syntaxCheck.RequestStop(); // one asked for since the save stopped it, not yet reading
+        this.languageToOffer = null;
 
         if (this.editor is { } editor)
         {
@@ -1737,12 +1841,13 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         await EnterEditingWhenIndexedAsync();
     }
 
-    /// <summary>A save still copying, or a transform still reading, when the document closes is
+    /// <summary>A save still copying, or a transform or syntax check still reading, when the document closes is
     /// stopped and joined here, before the session releases the mapping it reads.</summary>
     protected override void DisposeCore()
     {
         this.saveCts?.Cancel();
         this.transformCts?.Cancel();
+        this.syntaxCheck.StopAndWait();
         try { this.saveCopy.Wait(); } catch { /* observed only to unblock disposal; SaveAsync reports it */ }
         try { this.transformRun.Wait(); } catch { /* observed only to unblock disposal; TransformAsync reports it */ }
     }

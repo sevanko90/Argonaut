@@ -164,6 +164,59 @@ public sealed class RawPieceTable : IByteSource
             : this.scratchChunks[piece.ChunkIndex].AsSpan((int)(piece.Offset + within), available);
     }
 
+    /// <summary>
+    /// The document as it is now, as a source that later edits do not change and another thread
+    /// can read. Costs a copy of the piece list, not of any bytes: scratch is append-only, so what
+    /// a piece describes is never written again. It reads the original through the same source
+    /// this does, so it must be let go of before that is.
+    /// </summary>
+    public IByteSource Freeze() => new FrozenDocument(this.original, this.scratchChunks.ToArray(), this.pieces.ToArray(), AvailableLength);
+
+    private sealed class FrozenDocument(IByteSource original, byte[][] scratch, RawPiece[] pieces, long length) : IByteSource
+    {
+        public long AvailableLength => length;
+
+        public ReadOnlySpan<byte> GetContiguousSpan(long offset, int maxLength)
+        {
+            if (offset < 0 || offset >= length || maxLength <= 0)
+                return ReadOnlySpan<byte>.Empty;
+
+            int low = 0;
+            int high = pieces.Length - 1;
+            while (low < high)
+            {
+                int middle = (low + high + 1) / 2;
+                if (pieces[middle].LogicalStart <= offset)
+                    low = middle;
+                else
+                    high = middle - 1;
+            }
+
+            var piece = pieces[low];
+            long within = offset - piece.LogicalStart;
+            int available = (int)Math.Min(maxLength, piece.Length - within);
+            return piece.ChunkIndex == OriginalChunk
+                ? original.GetContiguousSpan(piece.Offset + within, available)
+                : scratch[piece.ChunkIndex].AsSpan((int)(piece.Offset + within), available);
+        }
+
+        public int CopyTo(long offset, Span<byte> destination)
+        {
+            int copied = 0;
+            while (copied < destination.Length)
+            {
+                var span = GetContiguousSpan(offset + copied, destination.Length - copied);
+                if (span.IsEmpty)
+                    break;
+
+                span.CopyTo(destination[copied..]);
+                copied += span.Length;
+            }
+
+            return copied;
+        }
+    }
+
     public int CopyTo(long offset, Span<byte> destination)
     {
         int copied = 0;

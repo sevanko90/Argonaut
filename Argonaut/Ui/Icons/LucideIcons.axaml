@@ -60,6 +60,10 @@
     <StreamGeometry x:Key="Icon.Xml">m16 18 6-6-6-6 M8 6l-6 6 6 6</StreamGeometry>
     <!-- Lucide "at-sign" -->
     <StreamGeometry x:Key="Icon.AttributeLines">M8,12 A4,4 0 1 0 16,12 A4,4 0 1 0 8,12 Z M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8</StreamGeometry>
+    <!-- Lucide "check" -->
+    <StreamGeometry x:Key="Icon.Valid">M20 6 9 17l-5-5</StreamGeometry>
+    <!-- Lucide "triangle-alert" -->
+    <StreamGeometry x:Key="Icon.Problem">m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3 M12 9v4 M12 17h.01</StreamGeometry>
     <!-- Lucide "arrow-right" -->
     <StreamGeometry x:Key="Icon.GoTo">M5 12h14 M12 5 l7 7-7 7</StreamGeometry>
     <!-- Lucide "copy" -->

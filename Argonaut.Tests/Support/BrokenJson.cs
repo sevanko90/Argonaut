@@ -10,7 +10,7 @@ internal static class BrokenJson
     [
         "{", "{", "[", "[", "}", "}", "]", "]", ",", ",", ",", ":", ":", " ", " ", "\n", "\t", "\u0001",
         "\"a\"", "\"b c\"", "\"\"", "\"x\\\"y\"", "\"[,:{\"", "\"name\": ", "\"key\":", "1", "-2.5e3", "01", "true", "null", "truex",
-        "Report, 25 Dec 2026 at 11:33 UTC Page 11 of 21\n", "word", "é", "\\", "\\\"", "                                        ",
+        "Report, 10 Jan 2000 at 12:00 UTC Page 10 of 30\n", "word", "é", "\\", "\\\"", "                                        ",
     ];
 
     private static readonly string[] Slashes = ["/", "/", "// note ] \" ,\n", "/* , [ \" */", "/**/", "a/b", "https://x.y"];

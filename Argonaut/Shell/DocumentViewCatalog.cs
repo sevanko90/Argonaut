@@ -8,6 +8,9 @@ using Argonaut.Engine.Detection;
 using Argonaut.Engine.Progress;
 using Argonaut.Engine.Settings;
 using Argonaut.Engine.Transforms;
+using Argonaut.Engine.Transforms.Formatting;
+using Argonaut.Features.Json.Formatting;
+using Argonaut.Features.Xml.Formatting;
 using Argonaut.Features.Csv;
 using Argonaut.Features.Csv.Markdown;
 using Argonaut.Features.Hex;
@@ -92,13 +95,15 @@ public sealed class DocumentViewCatalog
         var hexView = settings.Get<HexViewSettings>();
         var recentStructs = new RecentStructDefinitions(settings.Get<RecentStructDefinitionsBlock>(), settingsSealer);
 
+        IDocumentFormatter[] formatters = [new JsonFormatter(), new XmlFormatter()];
+
         registrations =
         [
             (() => new JsonViewModel(jsonView, schemaBindings, schemaCatalog, launcher, schemaMatcher), (vm, _, o, r) => ((JsonViewModel)vm).LoadAsync(o, r)),
             (() => new NdJsonViewModel(jsonView, schemaBindings, schemaCatalog, lineNumbers, launcher, schemaMatcher), (vm, _, o, r) => ((NdJsonViewModel)vm).LoadAsync(o, r)),
             (() => new XmlViewModel(xmlView, launcher), (vm, _, o, r) => ((XmlViewModel)vm).LoadAsync(o, r)),
             (() => new CsvViewModel(lineNumbers, exportDestination), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
-            (() => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
+            (() => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher, formatters: formatters), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
             (() => new HexViewModel(exportActions, hexView, structDefinitions, recentStructs), (vm, _, o, _) => ((HexViewModel)vm).LoadAsync(o)),
             (() => new ImageViewModel(exportActions), (vm, _, o, _) => ((ImageViewModel)vm).LoadAsync(o)),
         ];

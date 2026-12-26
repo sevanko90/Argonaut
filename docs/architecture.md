@@ -776,3 +776,10 @@ memory, so a multi-GB document costs no more than any save. The stage is made fo
 so the converted length is measured first by a counting pass over the document, on the background
 and joined by disposal like the copy. The caret's offset is mapped through the conversion for the
 reopen; a failed or stopped save keeps the conversion pending with the edits.
+
+The Transform menu's formatters are `IDocumentFormatter`s (`Engine/Transforms/Formatting`), which the
+raw view lists and runs without knowing their languages. `JsonFormatter` and `XmlFormatter` live with
+the features whose syntax they read, and `DocumentViewCatalog` hands them in. Each names the pieces of
+a document and what goes between them; `IndentedLayoutWriter` does the writing, replaces only
+whitespace, and copies anything a formatter skipped, so broken input and a formatter's own mistakes
+cost layout and never content. The output is held in memory, as every transform's is.

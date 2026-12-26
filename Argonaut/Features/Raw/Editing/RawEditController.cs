@@ -249,10 +249,11 @@ public sealed class RawEditController
 
     /// <summary>
     /// Replaces the whole document with <paramref name="replacement"/> as one undoable edit - a
-    /// recipe's output, adopted without a copy (<see cref="RawPieceTable.ReplaceAdopting"/>). The
-    /// caret goes to the start, and undo puts back the document and the caret as they were.
+    /// transform's output, adopted without a copy (<see cref="RawPieceTable.ReplaceAdopting"/>).
+    /// The caret goes to <paramref name="caretAfter"/>, and undo puts back the document and the
+    /// caret as they were.
     /// </summary>
-    public RawEditOutcome ReplaceAll(IReadOnlyList<FilledChunk> replacement)
+    public RawEditOutcome ReplaceAll(IReadOnlyList<FilledChunk> replacement, long caretAfter = 0)
     {
         ArgumentNullException.ThrowIfNull(replacement);
 
@@ -271,10 +272,10 @@ public sealed class RawEditController
         var extent = Document.ReplaceAdopting(0, length, replacement);
 
         RowIndex.ApplyEdit(extent);
-        this.journal.Record(extent, caretBefore, 0);
+        this.journal.Record(extent, caretBefore, caretAfter);
 
         Changed?.Invoke(this, EventArgs.Empty);
-        MoveCaretForOwnEdit(0);
+        MoveCaretForOwnEdit(caretAfter);
         return RawEditOutcome.Applied;
     }
 

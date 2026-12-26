@@ -3,6 +3,30 @@
 The **Transform** menu in the [text view](../views/text.md) toolbar rewrites the whole document in
 one step. Undo gives it back.
 
+## Format JSON and XML
+
+**Format** lays the document out again with one member, element or tag to a line, indented by two
+spaces. It only runs when you choose it, and it only changes spacing: values, comments, duplicate
+keys and mistakes are all kept exactly as they were.
+
+That makes it safe on a broken file, which is often when you need it: once the structure is laid
+out, the mistake usually stands out.
+
+- **Broken JSON** is formatted to the end, whatever is wrong with it. In JSON copied from a PDF, page
+  headers end up on lines of their own, and strings wrapped over several lines are kept whole.
+- **Broken XML** is formatted up to a tag, quote or comment that is never closed. The rest is left as
+  it was, and a message takes you to the line to fix.
+- **JSON** comments stay beside what they were written beside. NDJSON files aren't offered JSON
+  formatting, since each line there is a record.
+- **XML** elements that contain text are kept exactly as written, because spaces beside text are part
+  of the document. So are elements marked `xml:space="preserve"`.
+
+If the document's lines end in lone carriage returns, as text copied from a PDF can, formatting
+replaces them with normal line breaks.
+
+The result is built in memory, so this suits config files and API responses more than multi-gigabyte
+ones.
+
 ## Encode and decode
 
 Encode or decode the document as an **Escaped string**, **URL** encoding, **Base64** or **Base64 URL**.

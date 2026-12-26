@@ -46,6 +46,6 @@ menu; the change is written when you save.
 
 ## Transforms
 
-The **Transform** menu encodes and decodes the whole document - escaped string, URL, Base64 - and
+The **Transform** menu formats JSON and XML, encodes and decodes the whole document - escaped string, URL, Base64 - and
 runs recipes that turn a list of lines into a SQL `IN (...)` list, a JSON array or a
 comma-separated list, and back. See [Text transforms](../features/transforms.md).

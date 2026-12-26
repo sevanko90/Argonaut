@@ -39,8 +39,8 @@ public class JsonTreeReaderTests
     /// one that ends where it starts is found again for ever, and a seek past it never returns -
     /// and the index has to number children as the reader reads them.</summary>
     [Theory]
-    [InlineData("[Report, 25 Dec 2026 at 11:33 UTC Page 11 of 21 {\"a\": 1}, \"last\"]")]
-    [InlineData("{\"a\": 1, printed at 11:33 \"b\": 2, \"last\": 3}")]
+    [InlineData("[Report, 10 Jan 2000 at 12:00 UTC Page 10 of 30 {\"a\": 1}, \"last\"]")]
+    [InlineData("{\"a\": 1, printed at 12:00 \"b\": 2, \"last\": 3}")]
     [InlineData("{\"a\":: 1, \"last\": 3}")]
     [InlineData("{\"a\": , \"b\": / 2, \"last\": }")]
     [InlineData("[1 / 2, a/b, ,, : :, \"last\"]")]
@@ -90,8 +90,8 @@ public class JsonTreeReaderTests
     [InlineData("1.", JsonTokenKind.Invalid)]
     [InlineData("1 2", JsonTokenKind.Invalid)]
     [InlineData("truely", JsonTokenKind.Invalid)]
-    [InlineData("Page 11 of 21", JsonTokenKind.Invalid)]
-    [InlineData("at 11:33 a/b", JsonTokenKind.Invalid)]
+    [InlineData("Page 10 of 30", JsonTokenKind.Invalid)]
+    [InlineData("at 12:00 a/b", JsonTokenKind.Invalid)]
     public void ARunOfUnquotedTextIsOneValue(string value, JsonTokenKind kind)
     {
         byte[] json = System.Text.Encoding.UTF8.GetBytes($"[ {value} /* note */ , 2]");

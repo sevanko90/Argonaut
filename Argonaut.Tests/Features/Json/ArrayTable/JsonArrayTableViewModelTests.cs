@@ -169,7 +169,7 @@ public class JsonArrayTableViewModelTests
 
     [Fact]
     public Task AnArrayThatIsNotValidJson_ShowsEveryRowAndSaysSo()
-        => WithDocument("[1, 2 Page 11:33, 3, 4]", async document =>
+        => WithDocument("[1, 2 Page 12:00, 3, 4]", async document =>
         {
             await Assert.ThrowsAnyAsync<Exception>(() => document.IndexingTask);
             await WaitUntilAsync(() => document.IndexFailure is not null);

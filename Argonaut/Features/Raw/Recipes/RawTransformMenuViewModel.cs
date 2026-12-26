@@ -1,15 +1,18 @@
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Threading.Tasks;
+using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
 using Argonaut.Engine.Transforms;
+using Argonaut.Engine.Transforms.Formatting;
 using Argonaut.Ui.Notifications;
 using Argonaut.Ui.ViewModels;
 
 namespace Argonaut.Features.Raw.Recipes;
 
 /// <summary>
-/// The raw toolbar's Transform menu: the built-in encodings, which apply at once, the line-ending
+/// The raw toolbar's Transform menu: the formatters and the built-in encodings, which apply at once, the line-ending
 /// conversion, which the next save applies, and the saved recipes, which apply at once or open in
 /// the recipe dialog. Every item replaces the whole
 /// document as one undoable edit (<see cref="RawViewModel.ApplyRecipeAsync"/>,
@@ -22,13 +25,16 @@ public sealed class RawTransformMenuViewModel : ObservableObject
 {
     private readonly RawViewModel document;
     private readonly IRecipeStore? recipes;
+    private readonly IReadOnlyList<IDocumentFormatter> formatters;
     private bool eachLine;
 
     /// <param name="recipes">Where recipes are kept; null offers only the encodings.</param>
-    public RawTransformMenuViewModel(RawViewModel document, IRecipeStore? recipes)
+    /// <param name="formatters">The languages a document can be laid out in.</param>
+    public RawTransformMenuViewModel(RawViewModel document, IRecipeStore? recipes, IReadOnlyList<IDocumentFormatter> formatters)
     {
         this.document = document;
         this.recipes = recipes;
+        this.formatters = formatters;
         document.PropertyChanged += OnDocumentPropertyChanged;
     }
 
@@ -47,6 +53,15 @@ public sealed class RawTransformMenuViewModel : ObservableObject
     public bool HasRecipes => this.recipes is not null;
 
     public IReadOnlyList<RecipeEntry> ListRecipes() => this.recipes?.Enumerate() ?? [];
+
+    /// <summary>The formatters that suit this document's file.</summary>
+    public IReadOnlyList<IDocumentFormatter> ListFormatters()
+    {
+        string? path = (this.document.Origin?.Locator as FileLocator)?.Path;
+        return this.formatters.Where(formatter => formatter.CanFormat(path)).ToList();
+    }
+
+    public Task<bool> FormatAsync(IDocumentFormatter formatter) => this.document.FormatAsync(formatter);
 
     public Task<bool> ApplyCodecAsync(TextCodec codec, TransformDirection direction) =>
         this.document.ApplyCodecAsync(codec, direction, EachLine ? CodecScope.EachLine : CodecScope.WholeText);

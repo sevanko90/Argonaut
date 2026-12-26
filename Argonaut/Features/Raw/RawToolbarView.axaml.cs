@@ -46,7 +46,7 @@ public partial class RawToolbarView : UserControl
     }
 
     /// <summary>
-    /// The Transform menu: the encodings and the line-ending conversion, then the saved recipes (forward, with a submenu to run
+    /// The Transform menu: the formatters, the encodings and the line-ending conversion, then the saved recipes (forward, with a submenu to run
     /// one in reverse), then the recipe dialog. Each item replaces the whole document as one
     /// undoable edit.
     /// </summary>
@@ -54,6 +54,16 @@ public partial class RawToolbarView : UserControl
     {
         var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         var items = menu.Items;
+
+        if (transforms.ListFormatters() is { Count: > 0 } formatters)
+        {
+            var format = new MenuItem { Header = "Format" };
+            foreach (var formatter in formatters)
+                format.Items.Add(Item(formatter.DisplayName, () => transforms.FormatAsync(formatter)));
+
+            items.Add(format);
+            items.Add(new Separator());
+        }
 
         items.Add(CodecMenu("Encode", transforms, TransformDirection.Forward));
         items.Add(CodecMenu("Decode", transforms, TransformDirection.Reverse));

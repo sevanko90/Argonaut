@@ -15,12 +15,12 @@ public class JsonTreeInvalidTextTests
     public void APageHeaderInAnObjectIsItsOwnRowsAndTheMembersKeepTheirs()
     {
         // As pasted from a PDF: a page header lands between two members.
-        var rows = Paint("{\"a\": 1,\nReport for x.co.uk, 25 Dec 2026 at 11:33 UTC Page 13 of 21\n\"handle\": \"123-REG\", \"b\": {}}");
+        var rows = Paint("{\"a\": 1,\nReport for x.co.uk, 10 Jan 2000 at 12:00 UTC Page 12 of 30\n\"handle\": \"ABC-XYZ\", \"b\": {}}");
 
         Assert.Equal(
         [
-            "{", "a: |1", "Report for x.co.uk|not JSON", "25 Dec 2026 at 11:33 UTC Page 13 of 21|not JSON",
-            "handle: |\"123-REG\"", "b: |{", "}", "}",
+            "{", "a: |1", "Report for x.co.uk|not JSON", "10 Jan 2000 at 12:00 UTC Page 12 of 30|not JSON",
+            "handle: |\"ABC-XYZ\"", "b: |{", "}", "}",
         ], rows);
     }
 

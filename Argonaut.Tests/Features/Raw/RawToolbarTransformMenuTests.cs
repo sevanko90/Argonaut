@@ -1,7 +1,9 @@
 using System.Text;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Transforms;
+using Argonaut.Features.Json.Formatting;
 using Argonaut.Features.Raw;
+using Argonaut.Features.Xml.Formatting;
 using Argonaut.Tests.Support;
 using Avalonia;
 using Avalonia.Controls;
@@ -85,11 +87,27 @@ public sealed class RawToolbarTransformMenuTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Format_FromTheMenu_LaysTheDocumentOut()
+    {
+        var (vm, toolbar, window) = await ShownAsync("<r><a/></r>");
+        using var _ = vm;
+
+        var format = Open(toolbar, window).Items.OfType<MenuItem>().First(item => item.Header as string == "Format");
+        Assert.Equal(["JSON", "XML"], format.Items.OfType<MenuItem>().Select(item => item.Header as string));
+
+        format.Items.OfType<MenuItem>().Last().RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await WaitUntilAsync(() => !vm.IsTransforming && DocumentText(vm) != "<r><a/></r>");
+
+        Assert.Equal(["<r>", "  <a/>", "</r>"], DocumentText(vm).ReplaceLineEndings("\n").Split('\n'));
+        window.Close();
+    }
+
     private static async Task<(RawViewModel Vm, RawToolbarView Toolbar, Window Window)> ShownAsync(string content)
     {
         var store = new RecipeFolderStore(RecipeFolderStore.BundledDirectoryBesideApp,
             Path.Combine(Path.GetTempPath(), "ArgonautTests", Guid.NewGuid().ToString("N")));
-        var vm = new RawViewModel(new RawViewSettings(), recipes: store);
+        var vm = new RawViewModel(new RawViewSettings(), recipes: store, formatters: [new JsonFormatter(), new XmlFormatter()]);
         await vm.LoadAsync(new MemoryByteOrigin(Encoding.UTF8.GetBytes(content), "Pasted text"));
         await vm.IndexingTask;
         vm.SetEditing(true);

@@ -11,6 +11,7 @@ using Argonaut.Engine.Hints;
 using Argonaut.Engine.Indexing;
 using Argonaut.Engine.Progress;
 using Argonaut.Engine.Transforms;
+using Argonaut.Engine.Transforms.Formatting;
 using Argonaut.Engine.Saving;
 using Argonaut.Engine.Search;
 using Argonaut.Engine.Settings;
@@ -98,7 +99,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
 
     private CancellationTokenSource? saveCts;
 
-    /// <summary>A recipe or codec reading the document on the background, which disposal must
+    /// <summary>A transform reading the document on the background, which disposal must
     /// stop and join for the same reason as <see cref="saveCopy"/>.</summary>
     private Task transformRun = Task.CompletedTask;
 
@@ -114,6 +115,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     private readonly LineNumberingPreference? lineNumbers;
 
     private readonly IRecipeStore? recipes;
+    private readonly IReadOnlyList<IDocumentFormatter> formatters;
     private readonly ISystemLauncher? launcher;
 
     /// <param name="settings">Where the wrap width is remembered.</param>
@@ -122,15 +124,19 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     /// <param name="recipes">The recipes the Transform menu offers; null offers only the built-in
     /// encodings.</param>
     /// <param name="launcher">Opens the links value hints offer; null opens none.</param>
+    /// <param name="formatters">The languages the Transform menu can lay a document out in; null
+    /// offers none.</param>
     public RawViewModel(RawViewSettings settings, ProgressBoard? progressBoard = null, LineNumberingPreference? lineNumbers = null,
         IRecipeStore? recipes = null, ISystemLauncher? launcher = null,
-        ILineEndingConverter? lineEndingConverter = null, LineEndingStyle? defaultLineEnding = null)
+        ILineEndingConverter? lineEndingConverter = null, LineEndingStyle? defaultLineEnding = null,
+        IReadOnlyList<IDocumentFormatter>? formatters = null)
     {
         this.lineEndingConverter = lineEndingConverter ?? new LineEndingConverter();
         this.defaultLineEnding = defaultLineEnding ?? LineEndingBytes.OperatingSystemDefault;
         this.lineEnding = this.defaultLineEnding;
         this.settings = settings;
         this.recipes = recipes;
+        this.formatters = formatters ?? [];
         this.launcher = launcher;
         this.lineNumbers = lineNumbers;
         this.progressBoard = progressBoard ?? ProgressBoard.Shared;
@@ -583,9 +589,9 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         return true;
     }
 
-    // ---- recipes and codecs -------------------------------------------------------------
+    // ---- transforms -------------------------------------------------------------
 
-    /// <summary>True while a recipe or codec is reading the document on the background. Pauses edits,
+    /// <summary>True while a recipe, codec or formatter is reading the document on the background. Pauses edits,
     /// saving and the edit toggle exactly as <see cref="IsSaving"/> does, for the same reason:
     /// the piece table is not safe to change under a reader.</summary>
     public bool IsTransforming
@@ -606,15 +612,84 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     public Task<bool> ApplyRecipeAsync(Recipe recipe, TransformDirection direction)
     {
         ArgumentNullException.ThrowIfNull(recipe);
-        return TransformAsync((document, output, stopping) => RecipeRunner.Run(recipe, direction, document, output, stopping));
+        return TransformAsync((document, output, stopping) =>
+        {
+            RecipeRunner.Run(recipe, direction, document, output, stopping);
+            return default;
+        });
     }
 
     /// <summary>Encodes (forward) or decodes (reverse) the whole document; see
     /// <see cref="TransformAsync"/>.</summary>
     public Task<bool> ApplyCodecAsync(TextCodec codec, TransformDirection direction, CodecScope scope) =>
-        TransformAsync((document, output, stopping) => CodecRunner.Run(codec, direction, scope, document, output, stopping));
+        TransformAsync((document, output, stopping) =>
+        {
+            CodecRunner.Run(codec, direction, scope, document, output, stopping);
+            return default;
+        });
 
-    private delegate void DocumentTransform(IByteSource document, ChunkedByteWriter output, CancellationToken stopping);
+    /// <summary>Lays the whole document out with <paramref name="formatter"/>, the caret staying
+    /// with its text; see <see cref="TransformAsync"/>.
+    ///
+    /// A document whose lines end in a lone carriage return, as text copied from a PDF can, has
+    /// every one of them made the platform's break: the view shows a lone carriage return as a
+    /// character, so lines ended with it would not look like lines.</summary>
+    public async Task<bool> FormatAsync(IDocumentFormatter formatter)
+    {
+        ArgumentNullException.ThrowIfNull(formatter);
+        long caretOffset = Caret?.Caret.Offset ?? 0;
+        bool replacesReturns = this.lineEnding == LineEndingStyle.Cr;
+        var newLine = replacesReturns ? this.defaultLineEnding : this.lineEnding;
+        bool formatted = await TransformAsync((document, output, stopping) =>
+        {
+            if (replacesReturns)
+                document = WithLineEndings(document, newLine, ref caretOffset, stopping);
+
+            var result = formatter.Format(document, newLine, caretOffset, output, stopping);
+            return new TransformOutcome(result.TrackedOffset, result.Stop);
+        });
+
+        if (formatted && replacesReturns)
+        {
+            this.lineEnding = newLine;
+            if (this.editor is { } editor)
+                editor.NewLine = newLine;
+
+            OnPropertyChanged(nameof(LineEnding));
+        }
+
+        return formatted;
+    }
+
+    /// <summary>A copy of the document in memory with every line break as <paramref name="target"/>,
+    /// and <paramref name="offset"/> moved to the same place in it.</summary>
+    private MemoryByteSource WithLineEndings(IByteSource document, LineEndingStyle target, ref long offset, CancellationToken stopping)
+    {
+        long length = this.lineEndingConverter.MeasureOutput(document, target, stopping);
+        if (length > Array.MaxLength)
+            throw new TransformException("This document is too large to format while its lines end in carriage returns. Convert its line endings and save it first.");
+
+        var converted = new byte[length];
+        using var stream = new MemoryStream(converted);
+        offset = this.lineEndingConverter.WriteConverted(document, target, stream, progress: null, stopping, offset);
+        return new MemoryByteSource(converted);
+    }
+
+    private void ShowFormatStop(FormatStop stop)
+    {
+        var formattedIn = this.editor;
+        ToastService.Show($"Line {stop.Line:N0}: {stop.Reason}. The rest was left as it was.", new ToastAction("Go to line", () =>
+        {
+            if (!IsDisposed && ReferenceEquals(formattedIn, this.editor) && Document is { } document)
+                Caret?.PlaceAt(Math.Min(stop.Offset, document.AvailableLength));
+        }));
+    }
+
+    /// <param name="CaretOffset">Where the caret goes in the output.</param>
+    /// <param name="Stop">Where a formatter stopped short of the end, to tell the user about.</param>
+    private readonly record struct TransformOutcome(long CaretOffset, FormatStop? Stop);
+
+    private delegate TransformOutcome DocumentTransform(IByteSource document, ChunkedByteWriter output, CancellationToken stopping);
 
     /// <summary>
     /// Runs <paramref name="transform"/> over the whole document on the background and replaces
@@ -637,16 +712,17 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         var cts = new CancellationTokenSource();
         this.transformCts = cts;
         IsTransforming = true;
+        TransformOutcome outcome;
         bool unchanged;
         try
         {
             var run = Task.Run(() =>
             {
-                transform(document, output, cts.Token);
-                return Matches(document, output.Chunks);
+                var transformed = transform(document, output, cts.Token);
+                return (Outcome: transformed, Unchanged: Matches(document, output.Chunks));
             });
             this.transformRun = run;
-            unchanged = await run;
+            (outcome, unchanged) = await run;
         }
         catch (TransformException ex)
         {
@@ -671,11 +747,19 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         // had not worked, and leave an undo step that undoes nothing.
         if (unchanged)
         {
-            ToastService.Show("Nothing to change — the result is the same as the document.");
+            if (outcome.Stop is { } stoppedAt)
+                ShowFormatStop(stoppedAt);
+            else
+                ToastService.Show("Nothing to change — the result is the same as the document.");
+
             return false;
         }
 
-        return Report(editor.ReplaceAll(output.Chunks));
+        bool replaced = Report(editor.ReplaceAll(output.Chunks, outcome.CaretOffset));
+        if (replaced && outcome.Stop is { } stop)
+            ShowFormatStop(stop);
+
+        return replaced;
     }
 
     /// <summary>Whether <paramref name="chunks"/> hold exactly the bytes of
@@ -1060,7 +1144,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         FollowLineNumbering(this.lineNumbers);
         this.wrapWidth = this.settings.WrapWidth;
         this.toolbar = new RawToolbarViewModel(this.wrapWidth, ChooseWrapWidth, SetEditing, ChooseColours,
-            new RawTransformMenuViewModel(this, this.recipes));
+            new RawTransformMenuViewModel(this, this.recipes, this.formatters));
 
         var session = StartSession(origin, progressReporter);
 

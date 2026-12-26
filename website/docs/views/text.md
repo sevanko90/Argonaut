@@ -37,6 +37,11 @@ rather than in a copy of it, so editing a multi-gigabyte file is as quick as ope
 Saving writes a copy beside the file and swaps it in, so a failed save never leaves you with half
 a file. Search pauses while there are unsaved edits.
 
+While you edit JSON or XML, the bar under the text says whether it's still valid - or which line
+it goes wrong on, and a click takes you there. Hover over it for what's wrong. JSON comments and
+trailing commas are fine, and XML is checked for its structure: tags that match and are closed.
+Over 64 MB it waits to be asked.
+
 ## Line endings
 
 The status bar shows whether the file uses LF, CRLF or a mix. New lines you type follow the

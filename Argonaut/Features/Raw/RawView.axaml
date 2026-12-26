@@ -6,6 +6,7 @@
              xmlns:editing="clr-namespace:Argonaut.Features.Raw.Editing"
              xmlns:preview="clr-namespace:Argonaut.Features.Json.Preview"
              xmlns:hints="clr-namespace:Argonaut.Ui.Hints"
+             xmlns:icons="clr-namespace:Argonaut.Ui.Icons"
              x:Class="Argonaut.Features.Raw.RawView"
              x:DataType="raw:RawViewModel">
     <Border BorderBrush="{DynamicResource AppBorderBrush}"
@@ -86,6 +87,46 @@
                                 Orientation="Horizontal"
                                 Spacing="16"
                                 VerticalAlignment="Center">
+                        <!-- What the live check says of the document: valid, or a link to the
+                             line that is not, or for a large document an offer to check. -->
+                        <StackPanel x:Name="SyntaxValid"
+                                    IsVisible="{Binding IsSyntaxValid}"
+                                    Orientation="Horizontal"
+                                    Spacing="4"
+                                    Background="Transparent"
+                                    ToolTip.Tip="{Binding SyntaxToolTip}"
+                                    VerticalAlignment="Center">
+                            <icons:LucideIcon Data="{StaticResource Icon.Valid}" Size="12" Foreground="{DynamicResource AppMutedTextBrush}" />
+                            <TextBlock Text="{Binding SyntaxText}"
+                                       FontSize="11"
+                                       FontFamily="{DynamicResource AppContentFontFamily}"
+                                       Foreground="{DynamicResource AppMutedTextBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button x:Name="SyntaxProblemButton"
+                                Classes="linklike"
+                                IsVisible="{Binding HasSyntaxProblem}"
+                                Click="OnSyntaxProblemClick"
+                                ToolTip.Tip="{Binding SyntaxToolTip}"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <icons:LucideIcon Data="{StaticResource Icon.Problem}" Size="12" Foreground="{DynamicResource AppProblemTextBrush}" />
+                                <TextBlock Text="{Binding SyntaxText}"
+                                           FontSize="11"
+                                           FontFamily="{DynamicResource AppContentFontFamily}"
+                                           Foreground="{DynamicResource AppProblemTextBrush}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="CheckSyntaxButton"
+                                Classes="linklike"
+                                Content="{Binding SyntaxText}"
+                                IsVisible="{Binding OffersSyntaxCheck}"
+                                Click="OnCheckSyntaxClick"
+                                ToolTip.Tip="{Binding SyntaxToolTip}"
+                                FontSize="11"
+                                FontFamily="{DynamicResource AppContentFontFamily}"
+                                VerticalAlignment="Center" />
                         <TextBlock x:Name="EditStatusText"
                                    Text="{Binding EditStatusText}"
                                    FontSize="11"

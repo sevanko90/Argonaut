@@ -777,6 +777,12 @@ so the converted length is measured first by a counting pass over the document, 
 and joined by disposal like the copy. The caret's offset is mapped through the conversion for the
 reopen; a failed or stopped save keeps the conversion pending with the edits.
 
+While a document is edited, `LiveSyntaxCheck` checks it after each pause in typing. The languages are
+`ISyntaxChecker`s (`Engine/Checking`), implemented in the Json and Xml features over the checks their
+trees already run and handed in by `DocumentViewCatalog`. A check reads `RawPieceTable.Freeze()`, a copy
+of the piece list that later edits do not change. It still reads the file's mapping, so a save and
+disposal both stop and join it before the file is let go of.
+
 The Transform menu's formatters are `IDocumentFormatter`s (`Engine/Transforms/Formatting`), which the
 raw view lists and runs without knowing their languages. `JsonFormatter` and `XmlFormatter` live with
 the features whose syntax they read, and `DocumentViewCatalog` hands them in. Each names the pieces of

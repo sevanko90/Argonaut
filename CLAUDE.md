@@ -188,6 +188,7 @@ open, so every reader of the document's file must be let go of first:
 - **Anything else reading the file must be stopped and joined by the save.** Today that is
   search (`FindController.StopSearchAndWaitAsync`), the shell's line-ending count
   (`MainWindowViewModel.StopLineEndingDetectionAndWaitAsync`, which counts again after the save),
+  the live syntax check (`LiveSyntaxCheck.StopAndWaitAsync`, asked for again if the save fails),
   and an edited document's pending re-wrap scan (`RawViewModel.SaveAsync` withdraws it, and the
   reopen scans at its width). A new background
   reader of an origin's file (a sidecar indexer, a checksum) must be added to that join, or saves

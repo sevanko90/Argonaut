@@ -11,7 +11,7 @@ namespace Argonaut.Tests.Engine.Transforms;
 public class LinePatternTests
 {
     private static Recipe Reshaping(string pattern, string template) =>
-        new() { Pattern = pattern, Template = template, Separator = "\n" };
+        new() { Action = RecipeAction.ReshapeLines, Pattern = pattern, Template = template };
 
     private static (string Text, long Unmatched) Run(Recipe recipe, IByteSource input)
     {
@@ -77,6 +77,56 @@ public class LinePatternTests
         Assert.Equal((line, 1), Run(Reshaping(pattern, template), line));
     }
 
+    [Theory]
+    [InlineData("password={secret}", "password=redacted", "id=7,password=abc,user=bob", "id=7,password=redacted,user=bob")]
+    [InlineData("password={secret}", "password=redacted", "PASSWORD=a Password=b", "password=redacted password=redacted")]
+    [InlineData("password = {secret}", "password=***", "a password=x; password  = y", "a password=***; password=***")]
+    [InlineData("password is {secret}", "password is redacted", "the password is abc, ok", "the password is redacted, ok")]
+    [InlineData("password={secret}", "password=redacted", "password=\"a b, \\\" c\" n=1", "password=redacted n=1")]
+    [InlineData("password={secret}", "password=redacted", "password=\"cut off, here", "password=redacted")]
+    [InlineData("\"token\": \"{secret}\"", "\"token\": \"redacted\"", "{\"token\":\"a\\\"b\",\"n\":\"c\"}", "{\"token\": \"redacted\",\"n\":\"c\"}")]
+    [InlineData("token={secret}", "token=redacted", "GET /cb?token=abc&user=bob HTTP/1.1", "GET /cb?token=redacted&user=bob HTTP/1.1")]
+    [InlineData("Bearer {secret}", "Bearer redacted", "Authorization: Bearer eyJ.a-_.b", "Authorization: Bearer redacted")]
+    [InlineData("Cookie: session={secret};", "Cookie: session=redacted;", "Cookie: session=a b; theme=dark", "Cookie: session=redacted; theme=dark")]
+    [InlineData("://{user}:{secret}@", "://{user}:redacted@", "postgres://bob:abc@db/x amqp://al:q@mq", "postgres://bob:redacted@db/x amqp://al:redacted@mq")]
+    [InlineData("<b>{text}</b>", "{text}", "a <b>x, y</b> c <b></b>.", "a x, y c .")]
+    [InlineData("'{text}'", "\"{text}\"", "f('a', x, 'b c')", "f(\"a\", x, \"b c\")")]
+    [InlineData("<br>", "", "a<br>b<BR>c", "abc")]
+    [InlineData("password={secret}", "password=redacted", "password=, password=x", "password=, password=redacted")]
+    public void Anywhere_ChangesEachPlace_AndNothingElse(string pattern, string template, string line, string expected)
+    {
+        var recipe = Reshaping(pattern, template) with { Action = RecipeAction.ReplaceInLines, IgnoreCase = true };
+
+        Assert.Equal((expected, 0), Run(recipe, line));
+    }
+
+    [Fact]
+    public void Anywhere_CaseCounts_UnlessIgnored_AndUnmatchedLinesAreCounted()
+    {
+        var recipe = Reshaping("password={secret}", "password=redacted") with { Action = RecipeAction.ReplaceInLines };
+
+        Assert.Equal(("  Password=a\npassword=redacted\n", 1), Run(recipe, "  Password=a\n  password=b\n"));
+        Assert.Equal(("  password=redacted\n", 1),
+            Run(recipe with { TrimLines = false, DropUnmatchedLines = true }, "  Password=a\n  password=b\n"));
+    }
+
+    [Fact]
+    public void IgnoringCase_WorksForWholeLinesToo()
+    {
+        Assert.Equal("a", Run(Reshaping("KEY {k} = {v}", "{k}") with { IgnoreCase = true }, "key a = 1").Text);
+    }
+
+    [Fact]
+    public void Anywhere_NeedsTextToLookFor_AndNoRepeat()
+    {
+        string Refused(string pattern) => Assert.Throws<TransformException>(() =>
+            Run(Reshaping(pattern, "x") with { Action = RecipeAction.ReplaceInLines }, "x")).Message;
+
+        Assert.Contains("before {a}", Refused("{a}=1"));
+        Assert.Contains("whole line", Refused("'{a}', ..."));
+        Assert.Contains("Type the text", Refused(" "));
+    }
+
     [Fact]
     public void UnmatchedLines_AreKeptAsTheyAre_OrDropped()
     {
@@ -107,15 +157,17 @@ public class LinePatternTests
     }
 
     [Fact]
-    public void TheListSettings_StillApply()
+    public void AListsSettings_DoNotApply_ButEscapingDoes()
     {
-        var recipe = new Recipe
-        {
-            Pattern = "\"{key}\": {value}", Template = "'{key}'", Escape = TextEscape.Sql,
-            Separator = ", ", Open = "(", Close = ")", DropUnmatchedLines = true,
-        };
+        var recipe = Reshaping("'{text}'", "\"{text}\"") with { Escape = TextEscape.Json, Separator = "|", Open = "(", Close = ")" };
 
-        Assert.Equal("('it''s', 'b')", Run(recipe, "{\n  \"it's\": 1,\n  \"b\": 2\n}").Text);
+        Assert.Equal("\"say \\\"hi\\\"\"\n\"b\"", Run(recipe, "'say \"hi\"'\n'b'").Text);
+    }
+
+    [Fact]
+    public void AListRecipe_IgnoresAPattern()
+    {
+        Assert.Equal("a=1, b=2", Run(new Recipe { Pattern = "{k}={v}", Separator = ", " }, "a=1\nb=2").Text);
     }
 
     [Fact]

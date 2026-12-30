@@ -54,10 +54,10 @@ public sealed class RawTransformMenuViewModel : ObservableObject
 
     public IReadOnlyList<RecipeEntry> ListRecipes() => this.recipes?.Enumerate() ?? [];
 
-    /// <summary>The recipes that can also be run backwards: the ones without a pattern. Reads each
+    /// <summary>The recipes that can also be run backwards: the ones that make a list. Reads each
     /// recipe's file, a few hundred bytes, as the menu opens.</summary>
     public IReadOnlyList<RecipeEntry> ListReversibleRecipes() =>
-        ListRecipes().Where(entry => this.recipes?.Load(entry) is { HasPattern: false }).ToList();
+        ListRecipes().Where(entry => this.recipes?.Load(entry) is { IsReversible: true }).ToList();
 
     /// <summary>The formatters that suit this document's file.</summary>
     public IReadOnlyList<IDocumentFormatter> ListFormatters()

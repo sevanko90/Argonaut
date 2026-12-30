@@ -38,10 +38,15 @@ Choose **Each line separately** to treat every line as its own value - a list of
 
 ## Recipes
 
-A recipe rewrites a document line by line, either turning the lines into a list or reshaping each
-one. Four come with Argonaut:
+A recipe is a transform you can edit and save. There are three kinds:
 
-**List recipes** make a list from the lines, and can take one apart again:
+- **List** joins the lines into one list, and can take a list apart again.
+- **Reshape lines** rewrites each line from its parts.
+- **Replace in lines** changes a piece of text wherever it appears, and leaves the rest of the line.
+
+Five recipes come with Argonaut.
+
+### Lists
 
 | Recipe | Turns the lines `apple` and `pear` into |
 | --- | --- |
@@ -49,12 +54,12 @@ one. Four come with Argonaut:
 | JSON string array | `["apple", "pear"]` - one string a line, escaped for JSON |
 | Comma-separated list | `apple, pear` |
 
-**Strip values** reshapes lines instead: `'name' => 'Full name',` becomes `name`.
-
 **Reverse a recipe** takes a list apart again - paste a SQL `IN` list and get the bare values
 back.
 
-### Reshape each line
+### Reshape lines
+
+The bundled **Strip values** recipe turns `'name' => 'Full name',` into `name`.
 
 Describe a line as it looks, with a marker in braces wherever the text changes, then say what it
 becomes:
@@ -80,15 +85,38 @@ whole line.
 - `...` at the end repeats a single marker for however many fields a line has.
 
 Lines that don't match are left as they are, or removed if you tick **Drop lines that don't match**.
-The preview says how many of its lines didn't match. A pattern can throw text away, so these recipes
-can't be reversed, but Undo gives the document back.
+The preview says how many of its lines didn't match. Only a list can be reversed, since the other
+kinds can throw text away, but Undo always gives the document back.
+
+### Replace in lines
+
+The bundled **Redact password** recipe changes `password=abc123` to `password=redacted`. The markers
+work the same way, but the pattern describes only the piece to change:
+
+| Find | Replace with | Turns | Into |
+| --- | --- | --- | --- |
+| `password={secret}` | `password=redacted` | `id=7,password=abc,user=bob` | `id=7,password=redacted,user=bob` |
+| `password is {secret}` | `password is redacted` | `the password is abc, ok` | `the password is redacted, ok` |
+| `"token": {secret}` | `"token": "redacted"` | `{"token": "a b", "n": 1}` | `{"token": "redacted", "n": 1}` |
+| `'{text}'` | `"{text}"` | `f('a', x)` | `f("a", x)` |
+
+When nothing follows the last marker, its text stops at the closing quote if it's quoted, or at the next space or
+punctuation. To stop somewhere else, type what comes next: `password={secret};` reads up to the
+semicolon.
+
+**Ignore case** matches `Password` and `PASSWORD` too, for the letters A to Z.
+
+If you're redacting something to share, check the result. A recipe only finds the wording you give
+it, and an unquoted secret with a space or comma in it is only hidden up to there.
 
 ### Edit recipes
 
-**Edit recipes…** opens the recipe editor, with a live preview of the current document. A recipe
-says what each line looks like and becomes, what goes between items and before the first and after the last, how
-values are escaped, and whether to trim spaces and skip blank lines. Change a bundled recipe and
-it's saved as your own; delete yours and the bundled one comes back.
+**Edit recipes…** opens the recipe editor, with a live preview of the current document. Choose what
+the recipe does at the top, and the settings for that kind appear below it. To make a new one, press
+**+**, which starts from the settings on screen.
+
+A list recipe also says what goes between items, before the first and after the last. Every kind can
+escape values, trim spaces and skip blank lines. Change a bundled recipe and it's saved as your own; delete yours and the bundled one comes back.
 
 ## Line endings
 

@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Argonaut.Engine.Transforms;
 using Argonaut.Ui.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,6 +24,12 @@ public partial class RecipeEditorDialog : Window
     private void OnForward(object? sender, RoutedEventArgs e) => Editor.Reverse = false;
 
     private void OnReverse(object? sender, RoutedEventArgs e) => Editor.Reverse = true;
+
+    private void OnMakeList(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.MakeList;
+
+    private void OnReshapeLines(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.ReshapeLines;
+
+    private void OnReplaceInLines(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.ReplaceInLines;
 
     private void OnCreate(object? sender, RoutedEventArgs e)
     {

@@ -23,6 +23,11 @@ namespace Argonaut.Engine.Transforms;
 /// has.</item>
 /// </list>
 ///
+/// It describes a whole line (<see cref="TryMatch"/>) or, with <see cref="RecipeAction.ReplaceInLines"/>,
+/// a piece of one that may appear several times (<see cref="TryFindNext"/>). A piece whose pattern
+/// ends in a marker has no text to say where that value stops, so it stops where values usually
+/// do: at its closing quote, or the next space or punctuation.
+///
 /// Matching scans forward over the line's UTF-8 bytes and never goes back to retry an earlier
 /// marker: running to the first occurrence is always right when the last literal is anchored to
 /// the end of the line. Nothing is allocated for a line; values are ranges of it.
@@ -40,10 +45,15 @@ internal sealed class LinePattern
     private readonly int[] templateValues;
     private readonly byte[] templateBetween;
     private readonly bool hasTab;
+    private readonly bool hasMarkers;
+
+    /// <summary>What ends an unquoted value with nothing after it in the pattern.</summary>
+    private static readonly SearchValues<byte> ValueEnds = SearchValues.Create(" \t,;&)]}<>\"'"u8);
 
     private LinePattern(Literal[] literals, string tail, Literal? between, bool hasTab,
-        byte[][] templateLiterals, int[] templateValues, string templateBetween)
+        byte[][] templateLiterals, int[] templateValues, string templateBetween, bool ignoreCase, bool hasMarkers)
     {
+        this.hasMarkers = hasMarkers;
         this.literals = literals;
         this.between = between;
         this.hasTab = hasTab;
@@ -51,9 +61,9 @@ internal sealed class LinePattern
         this.templateValues = templateValues;
         this.templateBetween = Encoding.UTF8.GetBytes(templateBetween);
 
-        this.tail = Literal.Create(tail);
+        this.tail = Literal.Create(tail, ignoreCase);
         this.tailWithoutPunctuation = between is null && (tail.EndsWith(',') || tail.EndsWith(';'))
-            ? Literal.Create(tail[..^1].TrimEnd(' '))
+            ? Literal.Create(tail[..^1].TrimEnd(' '), ignoreCase)
             : this.tail;
     }
 
@@ -63,18 +73,30 @@ internal sealed class LinePattern
 
     /// <exception cref="TransformException">The pattern or template cannot be used; the message is
     /// for the user.</exception>
-    public static LinePattern Parse(string pattern, string template)
+    public static LinePattern Parse(Recipe recipe)
     {
-        pattern = pattern.Trim(' ');
+        string pattern = recipe.Pattern.Trim(' ');
+        string template = recipe.Template;
+        bool ignoreCase = recipe.IgnoreCase;
+        bool replacing = recipe.Action == RecipeAction.ReplaceInLines;
+        string patternBox = replacing ? "“Find”" : "“Each line looks like”";
+        string templateBox = replacing ? "“Replace with”" : "“Each line becomes”";
+
         var markers = FindMarkers(pattern);
-        if (markers.Count == 0)
-            throw new TransformException("“Each line looks like” needs at least one marker, such as {name}, for the text that changes.");
+        if (pattern.Length == 0 && replacing)
+            throw new TransformException($"Type the text to change in {patternBox}, with a marker such as {{name}} for any part that varies.");
+
+        if (markers.Count == 0 && !replacing)
+            throw new TransformException($"{patternBox} needs at least one marker, such as {{name}}, for the text that changes.");
+
+        if (replacing && markers.Count > 0 && markers[0].Start == 0)
+            throw new TransformException($"{patternBox} needs some text before {{{markers[0].Name}}} to look for.");
 
         var names = new List<string>();
         for (int i = 0; i < markers.Count; i++)
         {
             if (names.Contains(markers[i].Name))
-                throw new TransformException($"{{{markers[i].Name}}} is in “Each line looks like” twice. Give each marker its own name.");
+                throw new TransformException($"{{{markers[i].Name}}} is in {patternBox} twice. Give each marker its own name.");
 
             if (i > 0 && markers[i].Start == markers[i - 1].End)
                 throw new TransformException($"There is nothing between {{{markers[i - 1].Name}}} and {{{markers[i].Name}}} to show where one stops and the next starts.");
@@ -86,8 +108,15 @@ internal sealed class LinePattern
         int from = 0;
         for (int i = 0; i < markers.Count; i++)
         {
-            literals[i] = Literal.Create(pattern[from..markers[i].Start]) ?? Literal.Empty;
+            literals[i] = Literal.Create(pattern[from..markers[i].Start], ignoreCase) ?? Literal.Empty;
             from = markers[i].End;
+        }
+
+        // Plain text to replace, with nothing in it that varies.
+        if (markers.Count == 0)
+        {
+            literals = [Literal.Create(pattern, ignoreCase)!];
+            from = pattern.Length;
         }
 
         string tail = pattern[from..];
@@ -95,19 +124,22 @@ internal sealed class LinePattern
         string templateBetween = "";
         if (tail.EndsWith(Repeat, StringComparison.Ordinal))
         {
+            if (replacing)
+                throw new TransformException("“...” repeats across a whole line, so it only works when reshaping lines.");
+
             if (markers.Count > 1)
-                throw new TransformException("“...” repeats a single marker, so “Each line looks like” can only have one.");
+                throw new TransformException($"“...” repeats a single marker, so {patternBox} can only have one.");
 
             (tail, string separator) = SplitRepeat(tail);
             if (separator.Length == 0)
                 throw new TransformException("Put what separates the fields before “...”, as in {field}, ...");
 
-            between = Literal.Create(tail + separator);
+            between = Literal.Create(tail + separator, ignoreCase);
 
             var written = FindMarkers(template);
             int lastMarker = written.Count > 0 ? written[^1].End : 0;
             if (!template.AsSpan(lastMarker).TrimEnd(' ').EndsWith(Repeat))
-                throw new TransformException("“Each line looks like” ends in “...”, so “Each line becomes” needs to as well.");
+                throw new TransformException($"{patternBox} ends in “...”, so {templateBox} needs to as well.");
 
             (string kept, templateBetween) = SplitRepeat(template[lastMarker..].TrimEnd(' '));
             template = template[..lastMarker] + kept;
@@ -120,7 +152,7 @@ internal sealed class LinePattern
         {
             int value = names.IndexOf(marker.Name);
             if (value < 0 && marker.Name != "line")
-                throw new TransformException($"{{{marker.Name}}} isn’t one of the markers in “Each line looks like”.");
+                throw new TransformException($"{{{marker.Name}}} isn’t one of the markers in {patternBox}.");
 
             templateLiterals.Add(Encoding.UTF8.GetBytes(template[from..marker.Start]));
             templateValues.Add(value < 0 ? WholeLine : value);
@@ -129,7 +161,7 @@ internal sealed class LinePattern
 
         templateLiterals.Add(Encoding.UTF8.GetBytes(template[from..]));
         return new LinePattern(literals, tail, between, pattern.Contains('\t'),
-            [.. templateLiterals], [.. templateValues], templateBetween);
+            [.. templateLiterals], [.. templateValues], templateBetween, ignoreCase, hasMarkers: markers.Count > 0);
     }
 
     /// <summary>Whether <paramref name="line"/>, already trimmed of <see cref="Edges"/>, looks like
@@ -153,6 +185,56 @@ internal sealed class LinePattern
         }
 
         return TryMatchLast(line, at, values);
+    }
+
+    /// <summary>
+    /// The next piece of <paramref name="line"/> at or after <paramref name="from"/> that looks like
+    /// the pattern, from <paramref name="start"/> up to <paramref name="end"/>. A marker with no text
+    /// in its place is not a match when nothing follows it: <c>password=</c> has no value to act on.
+    /// </summary>
+    public bool TryFindNext(ReadOnlySpan<byte> line, int from, List<Range> values, out int start, out int end)
+    {
+        end = 0;
+        while (this.literals[0].TryFind(line, from, out start, out int at))
+        {
+            values.Clear();
+            if (!this.hasMarkers)
+            {
+                end = at;
+                return true;
+            }
+
+            for (int i = 1; i <= this.literals.Length; i++)
+            {
+                var following = i < this.literals.Length ? this.literals[i] : this.tail;
+                if (following is null)
+                    break;
+
+                // Text not found after this start is not after a later one either.
+                if (!TryFindEnd(following, this.literals[i - 1], line, at, out int valueEnd, out int next))
+                    return false;
+
+                values.Add(at..valueEnd);
+                at = next;
+            }
+
+            if (this.tail is not null)
+            {
+                end = at;
+                return true;
+            }
+
+            end = BareValueEnd(line, at);
+            if (end > at)
+            {
+                values.Add(at..end);
+                return true;
+            }
+
+            from = start + 1;
+        }
+
+        return false;
     }
 
     /// <summary>Writes the template with a matched line's values in it.</summary>
@@ -228,6 +310,14 @@ internal sealed class LinePattern
     /// place that text appears.</summary>
     private static bool TryFindEnd(Literal following, Literal before, ReadOnlySpan<byte> line, int at, out int end, out int next)
     {
+        // The pattern spells out both quotes: the closing one is not one escaped inside the value.
+        if (at > 0 && before.EndsWith(line[at - 1]) && ClosingQuoteEnd(line, at - 1) is var closed and > 0
+            && following.StartsWith(line[at - 1]) && following.MatchesAt(line, closed - 1, out next))
+        {
+            end = closed - 1;
+            return true;
+        }
+
         // A quote the pattern spelled out is the opening one, so the next is not another opening.
         if (at < line.Length && !before.EndsWith(line[at]) && ClosingQuoteEnd(line, at) is var quoted and > 0
             && following.MatchesAt(line, quoted, out next))
@@ -244,6 +334,20 @@ internal sealed class LinePattern
 
         end = 0;
         return false;
+    }
+
+    /// <summary>Where a value with nothing after it in the pattern stops. A quote that is never
+    /// closed takes the rest of the line: it was cut off, and is all one value.</summary>
+    private static int BareValueEnd(ReadOnlySpan<byte> line, int at)
+    {
+        if (at == line.Length)
+            return at;
+
+        if (line[at] is (byte)'"' or (byte)'\'')
+            return ClosingQuoteEnd(line, at) is var quoted and > 0 ? quoted : line.Length;
+
+        int length = line[at..].IndexOfAny(ValueEnds);
+        return length < 0 ? line.Length : at + length;
     }
 
     /// <summary>Just past the quote that closes the one at <paramref name="at"/>, passing over
@@ -314,36 +418,40 @@ internal sealed class LinePattern
     /// pattern has a space.</summary>
     private sealed class Literal
     {
-        public static readonly Literal Empty = new([], false, false);
+        public static readonly Literal Empty = new([], false, false, false);
 
         private readonly byte[][] words;
         private readonly bool spaceBefore;
         private readonly bool spaceAfter;
+        private readonly bool ignoreCase;
 
-        private Literal(byte[][] words, bool spaceBefore, bool spaceAfter)
+        private Literal(byte[][] words, bool spaceBefore, bool spaceAfter, bool ignoreCase)
         {
+            this.ignoreCase = ignoreCase;
             this.words = words;
             this.spaceBefore = spaceBefore;
             this.spaceAfter = spaceAfter;
         }
 
         /// <summary>Null for no text at all.</summary>
-        public static Literal? Create(string text)
+        public static Literal? Create(string text, bool ignoreCase)
         {
             if (text.Length == 0)
                 return null;
 
             if (text.Contains('\t'))
-                return new Literal([Encoding.UTF8.GetBytes(text)], false, false);
+                return new Literal([Encoding.UTF8.GetBytes(text)], false, false, ignoreCase);
 
             var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return new Literal(Array.ConvertAll(words, Encoding.UTF8.GetBytes), text[0] == ' ', text[^1] == ' ');
+            return new Literal(Array.ConvertAll(words, Encoding.UTF8.GetBytes), text[0] == ' ', text[^1] == ' ', ignoreCase);
         }
 
         /// <summary>Only spaces, which then have to be there: nothing else marks the place.</summary>
         private bool IsSpacing => this.words.Length == 0 && this.spaceBefore;
 
         public bool EndsWith(byte last) => !this.spaceAfter && this.words.Length > 0 && this.words[^1][^1] == last;
+
+        public bool StartsWith(byte first) => !this.spaceBefore && this.words.Length > 0 && this.words[0][0] == first;
 
         public bool MatchesAt(ReadOnlySpan<byte> line, int at, out int next)
         {
@@ -356,7 +464,7 @@ internal sealed class LinePattern
                 if (i > 0)
                     next = SkipSpacing(line, next);
 
-                if (!line[next..].StartsWith(this.words[i]))
+                if (!StartsWithWord(line[next..], this.words[i]))
                     return false;
 
                 next += this.words[i].Length;
@@ -377,7 +485,7 @@ internal sealed class LinePattern
             {
                 int found = IsSpacing
                     ? line[start..].IndexOfAny(TransformLineReader.SpacesAndTabs)
-                    : line[start..].IndexOf(this.words[0]);
+                    : IndexOfWord(line[start..], this.words[0]);
                 if (found < 0)
                     return false;
 
@@ -394,6 +502,46 @@ internal sealed class LinePattern
         public int ValueEnd(ReadOnlySpan<byte> line, int valueStart, int start) => this.spaceBefore
             ? valueStart + line[valueStart..start].TrimEnd(TransformLineReader.SpacesAndTabs).Length
             : start;
+
+        private int IndexOfWord(ReadOnlySpan<byte> text, byte[] word)
+        {
+            if (!this.ignoreCase)
+                return text.IndexOf(word);
+
+            byte lower = ToLower(word[0]);
+            byte upper = lower is >= (byte)'a' and <= (byte)'z' ? (byte)(lower - 32) : lower;
+            int at = 0;
+            while (text[at..].IndexOfAny(lower, upper) is var found and >= 0)
+            {
+                at += found;
+                if (StartsWithWord(text[at..], word))
+                    return at;
+
+                at++;
+            }
+
+            return -1;
+        }
+
+        private bool StartsWithWord(ReadOnlySpan<byte> text, byte[] word)
+        {
+            if (!this.ignoreCase)
+                return text.StartsWith(word);
+
+            if (text.Length < word.Length)
+                return false;
+
+            for (int i = 0; i < word.Length; i++)
+            {
+                if (ToLower(text[i]) != ToLower(word[i]))
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>ASCII letters only: other letters' cases can differ in length as UTF-8.</summary>
+        private static byte ToLower(byte b) => b is >= (byte)'A' and <= (byte)'Z' ? (byte)(b + 32) : b;
 
         private static int SkipSpacing(ReadOnlySpan<byte> line, int at)
         {

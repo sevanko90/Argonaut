@@ -107,13 +107,15 @@ public class RecipeEditorViewModelTests
     public void APattern_ReshapesThePreview_CountsWhatDoesNotMatch_AndTurnsReverseOff()
     {
         var editor = Editor("[\n'a' => 1,\n'b' => 2\n];\n");
-        editor.Separator = @"\n";
         editor.Reverse = true;
+        Assert.True(editor.MakesList);
+
+        editor.Action = RecipeAction.ReshapeLines;
+        Assert.Contains("needs at least one marker", editor.PreviewProblem);
 
         editor.Pattern = "'{key}' => {value}";
 
         Assert.False(editor.Reverse);
-        Assert.StartsWith("{line}", editor.Template);
         editor.Template = "{key}";
         Assert.Equal("[\na\nb\n];\n", editor.PreviewText);
         Assert.Equal("2 lines don’t match, left as is", editor.PreviewUnmatched);
@@ -126,17 +128,36 @@ public class RecipeEditorViewModelTests
     }
 
     [Fact]
+    public void ReplacingInLines_ChangesOnlyThePiece_AndTheCaptions()
+    {
+        var editor = Editor("  id=7,Password=abc,user=bob\n");
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.TrimLines = false;
+        editor.Pattern = "password={secret}";
+        editor.Template = "password=redacted";
+        Assert.Equal("Each line looks like", editor.PatternCaption);
+
+        editor.Action = RecipeAction.ReplaceInLines;
+        editor.IgnoreCase = true;
+
+        Assert.Equal("  id=7,password=redacted,user=bob\n", editor.PreviewText);
+        Assert.Equal("Find", editor.PatternCaption);
+        Assert.Equal("Replace with", editor.TemplateCaption);
+        Assert.True(editor.CurrentRecipe is { Action: RecipeAction.ReplaceInLines, IgnoreCase: true });
+    }
+
+    [Fact]
     public void ChoosingAPatternRecipe_WhileReversed_GoesForward()
     {
         var store = Store();
-        store.Save("Keys", new Recipe { Pattern = "{k}={v}", Template = "{k}", Separator = "\n" });
+        store.Save("Keys", new Recipe { Action = RecipeAction.ReshapeLines, Pattern = "{k}={v}", Template = "{k}" });
         var editor = Editor("a=1\nb=2\n", store);
         editor.Reverse = true;
 
         editor.SelectedRow = Row(editor, "Keys", isUser: true);
 
         Assert.False(editor.Reverse);
-        Assert.True(editor.HasPattern);
+        Assert.True(editor.ReshapesLines);
         Assert.False(editor.IsModified);
         Assert.Equal("a\nb\n", editor.PreviewText);
         Assert.Null(editor.PreviewUnmatched);

@@ -12,6 +12,20 @@ public enum TransformDirection
     Reverse,
 }
 
+/// <summary>What a recipe does with the document's lines, which also says which of its settings
+/// count.</summary>
+public enum RecipeAction
+{
+    /// <summary>Joins the lines into one list, or in reverse takes a list apart into lines.</summary>
+    MakeList,
+
+    /// <summary>Rewrites each line that looks like the pattern.</summary>
+    ReshapeLines,
+
+    /// <summary>Changes each place in a line that looks like the pattern, leaving the rest.</summary>
+    ReplaceInLines,
+}
+
 /// <summary>How a line is escaped as it goes into a template, so the result stays valid
 /// inside the quotes the template puts round it.</summary>
 public enum TextEscape
@@ -32,7 +46,8 @@ public enum TextEscape
 /// A line template the user can edit, save and apply to a document: each line is placed into
 /// <see cref="Template"/> and the results joined - quoting a column of values for a SQL
 /// <c>IN</c>, or joining lines with a comma. Reversed, it takes such a list apart again, one item
-/// per line. With a <see cref="Pattern"/> it reshapes each line instead, one way only. Saved as one JSON file (see <see cref="IRecipeStore"/>).
+/// per line. <see cref="Action"/> can
+/// have it reshape lines by a pattern instead, one way only. Saved as one JSON file (see <see cref="IRecipeStore"/>).
 ///
 /// Fixed encodings are not recipes - nothing about them can be changed - and live in
 /// <see cref="CodecRunner"/> instead.
@@ -50,19 +65,27 @@ public sealed record Recipe
     /// <summary>One sentence for the picker; optional.</summary>
     public string? Description { get; set; }
 
-    /// <summary>What a line looks like, with named markers for the text that changes - see
+    /// <summary>Making a list is what every recipe did before there was a choice, so a file without
+    /// one still does.</summary>
+    public RecipeAction Action { get; set; } = RecipeAction.MakeList;
+
+    /// <summary>What a line, or the piece to replace, looks like, with named markers for the text that changes - see
     /// <see cref="LinePattern"/>. The names are the user's; <see cref="Template"/> puts them back
-    /// together. Empty, the recipe takes any line whole, as <see cref="LinePlaceholder"/>.</summary>
+    /// together. Not used to make a list, which takes any line whole as
+    /// <see cref="LinePlaceholder"/>.</summary>
     public string Pattern { get; set; } = "";
+
+    /// <summary>With a <see cref="Pattern"/>: its A-Z match a-z too.</summary>
+    public bool IgnoreCase { get; set; }
 
     /// <summary>With a <see cref="Pattern"/>: leave out lines that do not look like it, rather than
     /// keep them as they are.</summary>
     public bool DropUnmatchedLines { get; set; }
 
-    /// <summary>A pattern can throw text away, so there is no taking its result apart again; undo
-    /// is the way back.</summary>
+    /// <summary>A pattern can throw text away, so only a list can be taken apart again; undo is the
+    /// way back from the rest.</summary>
     [JsonIgnore]
-    public bool HasPattern => !string.IsNullOrWhiteSpace(Pattern);
+    public bool IsReversible => Action == RecipeAction.MakeList;
 
     /// <summary>The text each line becomes, with <see cref="LinePlaceholder"/> where the line
     /// goes. Reversing needs exactly one placeholder, to know where an item starts and ends.</summary>
@@ -70,14 +93,14 @@ public sealed record Recipe
 
     public TextEscape Escape { get; set; } = TextEscape.None;
 
-    /// <summary>Written between items, never after the last - which is the part a plain search
+    /// <summary>In a list, written between items, never after the last - which is the part a plain search
     /// and replace gets wrong.</summary>
     public string Separator { get; set; } = "";
 
-    /// <summary>Written once before the first item, e.g. <c>(</c>.</summary>
+    /// <summary>In a list, written once before the first item, e.g. <c>(</c>.</summary>
     public string Open { get; set; } = "";
 
-    /// <summary>Written once after the last item, e.g. <c>)</c>.</summary>
+    /// <summary>In a list, written once after the last item, e.g. <c>)</c>.</summary>
     public string Close { get; set; } = "";
 
     /// <summary>Trim spaces and tabs from each line before it goes into the template.</summary>
@@ -91,9 +114,11 @@ public sealed record Recipe
 /// either way.</summary>
 internal sealed class CamelCaseEscapeConverter() : JsonStringEnumConverter<TextEscape>(JsonNamingPolicy.CamelCase);
 
+internal sealed class CamelCaseActionConverter() : JsonStringEnumConverter<RecipeAction>(JsonNamingPolicy.CamelCase);
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    Converters = [typeof(CamelCaseEscapeConverter)],
+    Converters = [typeof(CamelCaseEscapeConverter), typeof(CamelCaseActionConverter)],
     WriteIndented = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     ReadCommentHandling = System.Text.Json.JsonCommentHandling.Skip,

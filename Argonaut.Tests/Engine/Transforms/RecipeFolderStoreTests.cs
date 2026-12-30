@@ -42,12 +42,13 @@ public sealed class RecipeFolderStoreTests : IDisposable
     [Fact]
     public void Save_RoundTripsAPattern_AndNothingWorkedOutFromIt()
     {
-        var mine = new Recipe { Pattern = "{a}\t{b}", Template = "{b}", DropUnmatchedLines = true };
+        var mine = new Recipe { Action = RecipeAction.ReplaceInLines, Pattern = "{a}\t{b}", Template = "{b}", DropUnmatchedLines = true };
 
         var saved = store.Save("mine", mine);
 
         Assert.Equal(mine, store.Load(saved));
-        Assert.DoesNotContain("hasPattern", File.ReadAllText(saved.FilePath));
+        Assert.Contains("\"action\": \"replaceInLines\"", File.ReadAllText(saved.FilePath));
+        Assert.DoesNotContain("isReversible", File.ReadAllText(saved.FilePath));
     }
 
     [Fact]

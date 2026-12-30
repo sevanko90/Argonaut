@@ -57,6 +57,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private RecipeListRow? selectedRow;
     private string name = "";
     private string pattern = "";
+    private RecipeAction action;
+    private bool ignoreCase;
     private bool dropUnmatchedLines;
     private string template = "";
     private int escapeIndex;
@@ -126,22 +128,59 @@ public sealed class RecipeEditorViewModel : ObservableObject
 
     public string? Description => this.loaded.Description;
 
-    /// <summary>What a line looks like, in display form; empty to take any line whole. A recipe
-    /// with one cannot run in reverse, so typing one turns <see cref="Reverse"/> off.</summary>
-    public string Pattern
+    /// <summary>What kind of recipe this is. Chosen first, as it decides which settings show; only a
+    /// list has a <see cref="Reverse"/>, so choosing another kind turns that off.</summary>
+    public RecipeAction Action
     {
-        get => this.pattern;
+        get => this.action;
         set
         {
-            if (this.reverse && !string.IsNullOrWhiteSpace(value))
+            if (value != RecipeAction.MakeList)
                 Reverse = false;
 
-            SetSetting(ref this.pattern, value);
-            OnPropertyChanged(nameof(HasPattern));
+            SetSetting(ref this.action, value);
+            foreach (string changed in ActionProperties)
+                OnPropertyChanged(changed);
         }
     }
 
-    public bool HasPattern => !string.IsNullOrWhiteSpace(Pattern);
+    private static readonly string[] ActionProperties =
+        [nameof(MakesList), nameof(ReshapesLines), nameof(ReplacesInLines), nameof(UsesPattern), nameof(ActionSummary),
+            nameof(PatternCaption), nameof(TemplateCaption), nameof(PatternExample)];
+
+    public bool MakesList => Action == RecipeAction.MakeList;
+
+    public bool ReshapesLines => Action == RecipeAction.ReshapeLines;
+
+    public bool ReplacesInLines => Action == RecipeAction.ReplaceInLines;
+
+    public bool UsesPattern => !MakesList;
+
+    public string ActionSummary => Action switch
+    {
+        RecipeAction.ReshapeLines => "Rewrites each line from its parts.",
+        RecipeAction.ReplaceInLines => "Changes a piece of text wherever it appears, and leaves the rest of the line.",
+        _ => "Joins the lines into one list, or takes a list apart into lines.",
+    };
+
+    /// <summary>What a line, or the piece to replace, looks like, in display form.</summary>
+    public string Pattern
+    {
+        get => this.pattern;
+        set => SetSetting(ref this.pattern, value);
+    }
+
+    public string PatternCaption => ReplacesInLines ? "Find" : "Each line looks like";
+
+    public string PatternExample => ReplacesInLines ? "e.g. password={secret}" : "e.g. '{key}' => {value}";
+
+    public string TemplateCaption => ReplacesInLines ? "Replace with" : "Each line becomes";
+
+    public bool IgnoreCase
+    {
+        get => this.ignoreCase;
+        set => SetSetting(ref this.ignoreCase, value);
+    }
 
     public bool DropUnmatchedLines
     {
@@ -230,6 +269,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         Description = this.loaded.Description,
         Pattern = RecipeFieldText.FromDisplay(Pattern),
+        Action = Action,
+        IgnoreCase = IgnoreCase,
         DropUnmatchedLines = DropUnmatchedLines,
         Template = RecipeFieldText.FromDisplay(Template),
         Escape = (TextEscape)EscapeIndex,
@@ -477,10 +518,12 @@ public sealed class RecipeEditorViewModel : ObservableObject
     /// <summary>Puts <paramref name="recipe"/> in the fields without making it the saved state.</summary>
     private void LoadDraft(Recipe recipe)
     {
-        if (recipe.HasPattern)
+        if (!recipe.IsReversible)
             Reverse = false;
 
         this.pattern = RecipeFieldText.ToDisplay(recipe.Pattern);
+        this.action = recipe.Action;
+        this.ignoreCase = recipe.IgnoreCase;
         this.dropUnmatchedLines = recipe.DropUnmatchedLines;
         this.template = RecipeFieldText.ToDisplay(recipe.Template);
         this.escapeIndex = (int)recipe.Escape;
@@ -490,8 +533,11 @@ public sealed class RecipeEditorViewModel : ObservableObject
         this.trimLines = recipe.TrimLines;
         this.skipBlankLines = recipe.SkipBlankLines;
 
-        foreach (string changed in new[] { nameof(Pattern), nameof(HasPattern), nameof(DropUnmatchedLines), nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
+        foreach (string changed in new[] { nameof(Action), nameof(Pattern), nameof(IgnoreCase), nameof(DropUnmatchedLines), nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
                      nameof(Close), nameof(TrimLines), nameof(SkipBlankLines), nameof(Description), nameof(IsModified) })
+            OnPropertyChanged(changed);
+
+        foreach (string changed in ActionProperties)
             OnPropertyChanged(changed);
 
         RefreshPreview();

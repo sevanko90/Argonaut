@@ -26,10 +26,10 @@ public static class RecipeRunner
     {
         ArgumentNullException.ThrowIfNull(recipe);
 
-        if (recipe.HasPattern)
+        if (recipe.Action != RecipeAction.MakeList)
         {
             if (direction == TransformDirection.Reverse)
-                throw new TransformException("A recipe that says what each line looks like can’t be reversed.");
+                throw new TransformException("Only a list recipe can be reversed.");
 
             return Reshape(recipe, input, output, stopping);
         }
@@ -43,37 +43,31 @@ public static class RecipeRunner
     }
 
     /// <summary>
-    /// Rewrites each line that looks like the recipe's pattern. Unlike <see cref="Wrap"/>, which
+    /// Rewrites each line, or the pieces of it, that look like the recipe's pattern. Unlike <see cref="Wrap"/>, which
     /// makes a list, the result is still the document's lines, so it keeps their kind of line break
     /// and a final one.
     /// </summary>
     private static long Reshape(Recipe recipe, IByteSource input, IBufferWriter<byte> output, CancellationToken stopping)
     {
-        var pattern = LinePattern.Parse(recipe.Pattern, recipe.Template);
+        var pattern = LinePattern.Parse(recipe);
         var values = new List<Range>();
+        bool replacing = recipe.Action == RecipeAction.ReplaceInLines;
         long unmatched = 0;
 
         using var reader = new TransformLineReader(input);
-        byte[] separator = [];
-        bool started = false;
         bool first = true;
         while (reader.TryRead(out var line))
         {
             reader.ThrowIfStopping(stopping);
-            if (!started)
-            {
-                // Not before the first line, which is what says how this document breaks lines.
-                started = true;
-                output.Write(LiteralText(recipe.Open, reader.NewLine));
-                separator = LiteralText(recipe.Separator, reader.NewLine);
-            }
-
             bool blank = line.Trim(TransformLineReader.SpacesAndTabs).IsEmpty;
             if (blank && recipe.SkipBlankLines)
                 continue;
 
             var content = line.Trim(pattern.Edges);
-            bool matched = pattern.TryMatch(content, values);
+            int start = 0, end = 0;
+            bool matched = replacing
+                ? pattern.TryFindNext(content, 0, values, out start, out end)
+                : pattern.TryMatch(content, values);
             if (!matched)
             {
                 if (!blank)
@@ -84,7 +78,7 @@ public static class RecipeRunner
             }
 
             if (!first)
-                output.Write(separator);
+                output.Write(reader.NewLine);
 
             first = false;
             if (!matched)
@@ -97,23 +91,33 @@ public static class RecipeRunner
             if (!recipe.TrimLines)
                 output.Write(line[..indent]);
 
-            pattern.Write(content, values, recipe.Escape, output);
+            if (replacing)
+            {
+                int copied = 0;
+                do
+                {
+                    output.Write(content[copied..start]);
+                    pattern.Write(content, values, recipe.Escape, output);
+                    copied = end;
+                }
+                while (pattern.TryFindNext(content, end, values, out start, out end));
+
+                output.Write(content[copied..]);
+            }
+            else
+            {
+                pattern.Write(content, values, recipe.Escape, output);
+            }
+
             if (!recipe.TrimLines && indent < line.Length)
                 output.Write(line[(indent + content.Length)..]);
         }
-
-        if (started)
-            output.Write(LiteralText(recipe.Close, reader.NewLine));
 
         if (!first && reader.EndedWithNewline)
             output.Write(reader.NewLine);
 
         return unmatched;
     }
-
-    /// <summary>A recipe's own text, with its line breaks as the document writes them.</summary>
-    private static byte[] LiteralText(string text, ReadOnlySpan<byte> newLine) =>
-        Encoding.UTF8.GetBytes(newLine.Length == 1 ? text : text.ReplaceLineEndings("\r\n"));
 
     private static void Wrap(Recipe recipe, IByteSource input, IBufferWriter<byte> output, CancellationToken stopping)
     {

@@ -33,7 +33,7 @@ public sealed record RecipeListRow(string Text, RecipeEntry? Entry)
 /// </summary>
 public sealed class RecipeEditorViewModel : ObservableObject
 {
-    internal const int PreviewLines = 50;
+    internal const int PreviewLines = 200;
     internal const int PreviewInputBytes = 64 * 1024;
     internal const int PreviewOutputChars = 64 * 1024;
 
@@ -70,6 +70,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private bool reverse;
     private string previewText = "";
     private string previewLineNumbers = "";
+    private string sourceMarks = "";
     private string? previewUnmatched;
     private string? previewProblem;
     private string? storeProblem;
@@ -81,6 +82,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         this.store = store;
         (this.previewInput, this.previewInputLines, this.previewIsPartial) = ReadPreviewInput(document);
+        SourceText = ShownLines(this.previewInput);
+        SourceLineNumbers = LineNumbers(SourceText);
 
         Rows = new ObservableCollection<RecipeListRow>();
         Reload(initial);
@@ -283,6 +286,20 @@ public sealed class RecipeEditorViewModel : ObservableObject
 
     /// <summary>The fields differ from the recipe as it was loaded or last saved.</summary>
     public bool IsModified => CurrentRecipe != this.loaded;
+
+    /// <summary>The start of the document as it is, shown above the result to write the recipe
+    /// against.</summary>
+    public string SourceText { get; }
+
+    public string SourceLineNumbers { get; }
+
+    /// <summary>A dot on each line of <see cref="SourceText"/> that does not look like the pattern,
+    /// and nothing on the others, for the column beside it.</summary>
+    public string SourceMarks
+    {
+        get => this.sourceMarks;
+        private set => SetField(ref this.sourceMarks, value);
+    }
 
     public string PreviewText
     {
@@ -555,27 +572,54 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private void RefreshPreview()
     {
         var output = new ArrayBufferWriter<byte>();
-        long unmatched;
+        var unmatched = new List<int>();
         try
         {
-            unmatched = RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None);
+            RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None, unmatched);
         }
         catch (TransformException ex)
         {
             PreviewProblem = ex.Message;
             PreviewUnmatched = null;
+            SourceMarks = "";
             PreviewText = "";
             PreviewLineNumbers = "";
             return;
         }
 
         PreviewProblem = null;
-        PreviewUnmatched = unmatched == 0
+        SourceMarks = Marks(unmatched);
+        PreviewUnmatched = unmatched.Count == 0
             ? null
-            : $"{unmatched:N0} {(unmatched == 1 ? "line doesn’t" : "lines don’t")} match, {(DropUnmatchedLines ? "dropped" : "left as is")}";
-        string text = Encoding.UTF8.GetString(output.WrittenSpan);
+            : $"{unmatched.Count:N0} {(unmatched.Count == 1 ? "line doesn’t" : "lines don’t")} match, {(DropUnmatchedLines ? "dropped" : "left as is")}";
+        string text = ShownLines(output.WrittenSpan);
         PreviewText = text.Length > PreviewOutputChars ? text[..PreviewOutputChars] + "\n…" : text;
         PreviewLineNumbers = LineNumbers(PreviewText);
+    }
+
+    /// <summary>The text with a break only where the runner ends a line, at <c>\n</c>. A text block
+    /// also breaks at the characters replaced here, which would put the line numbers and dots beside
+    /// the wrong lines from there down.</summary>
+    private static string ShownLines(ReadOnlySpan<byte> utf8)
+    {
+        var shown = new StringBuilder(Encoding.UTF8.GetString(utf8)).Replace("\r\n", "\n");
+        foreach (char alsoBreaks in "\r\v\f\u0085\u2028\u2029")
+            shown.Replace(alsoBreaks, ' ');
+
+        return shown.ToString();
+    }
+
+    private static string Marks(List<int> lines)
+    {
+        var marks = new StringBuilder();
+        int at = 1;
+        foreach (int line in lines)
+        {
+            marks.Append('\n', line - at).Append('●');
+            at = line;
+        }
+
+        return marks.ToString();
     }
 
     private static string LineNumbers(string text)

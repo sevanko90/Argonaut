@@ -178,12 +178,49 @@ public class RecipeEditorViewModelTests
     [Fact]
     public void Preview_ReadsOnlyTheStartOfALongDocument()
     {
-        string document = string.Concat(Enumerable.Range(0, 200).Select(i => $"line{i}\n"));
+        string document = string.Concat(Enumerable.Range(0, 2 * RecipeEditorViewModel.PreviewLines).Select(i => $"line{i}\n"));
 
         var editor = Editor(document);
 
         Assert.Equal($"first {RecipeEditorViewModel.PreviewLines} lines", editor.PreviewCaption);
         Assert.EndsWith($"line{RecipeEditorViewModel.PreviewLines - 1}", editor.PreviewText);
+    }
+
+    [Fact]
+    public void TheSource_StaysAsItIs_WithADotOnEachLineThatDoesNotMatch()
+    {
+        var editor = Editor("[\r\n'a' => 1,\r\n\r\n'b' => 2\r\n];\r\n");
+        Assert.Equal("", editor.SourceMarks);
+
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.Template = "{key}";
+        editor.Pattern = "'{key}' => {value}";
+
+        Assert.Equal("[\n'a' => 1,\n\n'b' => 2\n];\n", editor.SourceText);
+        Assert.Equal("1\n2\n3\n4\n5", editor.SourceLineNumbers);
+        Assert.Equal("●\n\n\n\n●", editor.SourceMarks);
+
+        editor.Pattern = "{key";
+        Assert.NotNull(editor.PreviewProblem);
+        Assert.Equal("", editor.SourceMarks);
+    }
+
+    [Theory]
+    [InlineData('\r')]
+    [InlineData('\v')]
+    [InlineData('\f')]
+    [InlineData('\u0085')]
+    [InlineData('\u2028')]
+    [InlineData('\u2029')]
+    public void ABreakInsideALine_IsNotShownAsOne_SoTheNumbersAndDotsStayBesideTheirLines(char alsoBreaks)
+    {
+        var editor = Editor($"a=1{alsoBreaks}2\nplain\n");
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.Pattern = "{k}={v}";
+
+        Assert.Equal("a=1 2\nplain\n", editor.SourceText);
+        Assert.Equal("a=1 2\nplain\n", editor.PreviewText);
+        Assert.Equal("\n●", editor.SourceMarks);
     }
 
     [Fact]

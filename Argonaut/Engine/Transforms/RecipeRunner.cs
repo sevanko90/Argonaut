@@ -17,12 +17,14 @@ namespace Argonaut.Engine.Transforms;
 /// </summary>
 public static class RecipeRunner
 {
+    /// <param name="unmatchedLines">Given the 1-based number of each line the returned count counts.
+    /// For a preview: over a whole document it would grow with the document, so leave it null.</param>
     /// <returns>How many lines, blank ones aside, did not look like the recipe's pattern; 0 without
     /// one.</returns>
     /// <exception cref="TransformException">The input does not fit the recipe; the message is for
     /// the user.</exception>
     public static long Run(Recipe recipe, TransformDirection direction, IByteSource input, IBufferWriter<byte> output,
-        CancellationToken stopping)
+        CancellationToken stopping, ICollection<int>? unmatchedLines = null)
     {
         ArgumentNullException.ThrowIfNull(recipe);
 
@@ -31,7 +33,7 @@ public static class RecipeRunner
             if (direction == TransformDirection.Reverse)
                 throw new TransformException("Only a list recipe can be reversed.");
 
-            return Reshape(recipe, input, output, stopping);
+            return Reshape(recipe, input, output, unmatchedLines, stopping);
         }
 
         if (direction == TransformDirection.Forward)
@@ -47,7 +49,8 @@ public static class RecipeRunner
     /// makes a list, the result is still the document's lines, so it keeps their kind of line break
     /// and a final one.
     /// </summary>
-    private static long Reshape(Recipe recipe, IByteSource input, IBufferWriter<byte> output, CancellationToken stopping)
+    private static long Reshape(Recipe recipe, IByteSource input, IBufferWriter<byte> output,
+        ICollection<int>? unmatchedLines, CancellationToken stopping)
     {
         var pattern = LinePattern.Parse(recipe);
         var values = new List<Range>();
@@ -71,7 +74,10 @@ public static class RecipeRunner
             if (!matched)
             {
                 if (!blank)
+                {
                     unmatched++;
+                    unmatchedLines?.Add(reader.LineNumber);
+                }
 
                 if (recipe.DropUnmatchedLines)
                     continue;

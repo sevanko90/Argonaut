@@ -85,7 +85,7 @@ whole line.
 - `...` at the end repeats a single marker for however many fields a line has.
 
 Lines that don't match are left as they are, or removed if you tick **Drop lines that don't match**.
-The preview says how many of its lines didn't match. Only a list can be reversed, since the other
+The editor puts a dot beside each one in the source. Only a list can be reversed, since the other
 kinds can throw text away, but Undo always gives the document back.
 
 ### Replace in lines
@@ -111,7 +111,8 @@ it, and an unquoted secret with a space or comma in it is only hidden up to ther
 
 ### Edit recipes
 
-**Edit recipes…** opens the recipe editor, with a live preview of the current document. Choose what
+**Edit recipes…** opens the recipe editor, with the start of the current document
+above what the recipe makes of it. Choose what
 the recipe does at the top, and the settings for that kind appear below it. To make a new one, press
 **+**, which starts from the settings on screen.
 

@@ -104,6 +104,45 @@ public class RecipeEditorViewModelTests
     }
 
     [Fact]
+    public void APattern_ReshapesThePreview_CountsWhatDoesNotMatch_AndTurnsReverseOff()
+    {
+        var editor = Editor("[\n'a' => 1,\n'b' => 2\n];\n");
+        editor.Separator = @"\n";
+        editor.Reverse = true;
+
+        editor.Pattern = "'{key}' => {value}";
+
+        Assert.False(editor.Reverse);
+        Assert.StartsWith("{line}", editor.Template);
+        editor.Template = "{key}";
+        Assert.Equal("[\na\nb\n];\n", editor.PreviewText);
+        Assert.Equal("2 lines don’t match, left as is", editor.PreviewUnmatched);
+
+        editor.DropUnmatchedLines = true;
+        Assert.Equal("a\nb\n", editor.PreviewText);
+        Assert.Equal("2 lines don’t match, dropped", editor.PreviewUnmatched);
+        Assert.Equal("'{key}' => {value}", editor.CurrentRecipe.Pattern);
+        Assert.True(editor.CurrentRecipe.DropUnmatchedLines);
+    }
+
+    [Fact]
+    public void ChoosingAPatternRecipe_WhileReversed_GoesForward()
+    {
+        var store = Store();
+        store.Save("Keys", new Recipe { Pattern = "{k}={v}", Template = "{k}", Separator = "\n" });
+        var editor = Editor("a=1\nb=2\n", store);
+        editor.Reverse = true;
+
+        editor.SelectedRow = Row(editor, "Keys", isUser: true);
+
+        Assert.False(editor.Reverse);
+        Assert.True(editor.HasPattern);
+        Assert.False(editor.IsModified);
+        Assert.Equal("a\nb\n", editor.PreviewText);
+        Assert.Null(editor.PreviewUnmatched);
+    }
+
+    [Fact]
     public void AnInputTheRecipeCannotRead_IsAProblem_NotAPreview()
     {
         var editor = Editor("plain\n");

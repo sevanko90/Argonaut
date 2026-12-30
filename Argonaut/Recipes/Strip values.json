@@ -1,0 +1,7 @@
+{
+  "description": "Keeps the key from each 'key' => 'value' line. {key} and {value} are only names for the two parts; {value} is not used again, so it goes.",
+  "pattern": "'{key}' => {value}",
+  "template": "{key}",
+  "separator": "\n",
+  "skipBlankLines": false
+}

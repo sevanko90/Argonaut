@@ -38,7 +38,10 @@ Choose **Each line separately** to treat every line as its own value - a list of
 
 ## Recipes
 
-A recipe turns a list of lines into something else, and back again. Three come with Argonaut:
+A recipe rewrites a document line by line, either turning the lines into a list or reshaping each
+one. Four come with Argonaut:
+
+**List recipes** make a list from the lines, and can take one apart again:
 
 | Recipe | Turns the lines `apple` and `pear` into |
 | --- | --- |
@@ -46,11 +49,44 @@ A recipe turns a list of lines into something else, and back again. Three come w
 | JSON string array | `["apple", "pear"]` - one string a line, escaped for JSON |
 | Comma-separated list | `apple, pear` |
 
-**Reverse a recipe** takes the result apart again - paste a SQL `IN` list and get the bare values
+**Strip values** reshapes lines instead: `'name' => 'Full name',` becomes `name`.
+
+**Reverse a recipe** takes a list apart again - paste a SQL `IN` list and get the bare values
 back.
 
+### Reshape each line
+
+Describe a line as it looks, with a marker in braces wherever the text changes, then say what it
+becomes:
+
+| Each line looks like | Each line becomes | Turns | Into |
+| --- | --- | --- | --- |
+| `'{key}' => {value}` | `{key}` | `'name' => 'Full name',` | `name` |
+| `{first},{last},{rest}` | `{first} {last},{rest}` | `Ann,Lee,UK` | `Ann Lee,UK` |
+| `{field},...` | `{field};...` | `a,"b, c",d` | `a;"b, c";d` |
+| `'{field}', ...` | `"{field}", ...` | `'a', 'b'` | `"a", "b"` |
+
+**The names in braces are yours to make up.** They aren't keywords: `{key}` and `{banana}` work the
+same way, each standing for whatever text is in that place. Use a marker again in **Each line
+becomes** to keep its text, or leave it out to drop it. The one ready-made name is `{line}`, the
+whole line.
+
+- Everything outside the braces matches itself, including characters like `[`, `(` and `*`.
+- A marker's text runs until whatever follows it in the pattern next appears. A value in quotes is kept whole,
+  so a comma inside `"Lee, Ann"` doesn't split it.
+- A space matches any spacing. `\t` matches exactly one tab.
+- If the pattern ends in a comma or semicolon, a line without it still matches, since the last item in
+  a list often has none.
+- `...` at the end repeats a single marker for however many fields a line has.
+
+Lines that don't match are left as they are, or removed if you tick **Drop lines that don't match**.
+The preview says how many of its lines didn't match. A pattern can throw text away, so these recipes
+can't be reversed, but Undo gives the document back.
+
+### Edit recipes
+
 **Edit recipes…** opens the recipe editor, with a live preview of the current document. A recipe
-says what each line becomes, what goes between items and before the first and after the last, how
+says what each line looks like and becomes, what goes between items and before the first and after the last, how
 values are escaped, and whether to trim spaces and skip blank lines. Change a bundled recipe and
 it's saved as your own; delete yours and the bundled one comes back.
 

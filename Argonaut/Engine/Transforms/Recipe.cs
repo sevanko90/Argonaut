@@ -32,7 +32,7 @@ public enum TextEscape
 /// A line template the user can edit, save and apply to a document: each line is placed into
 /// <see cref="Template"/> and the results joined - quoting a column of values for a SQL
 /// <c>IN</c>, or joining lines with a comma. Reversed, it takes such a list apart again, one item
-/// per line. Saved as one JSON file (see <see cref="IRecipeStore"/>).
+/// per line. With a <see cref="Pattern"/> it reshapes each line instead, one way only. Saved as one JSON file (see <see cref="IRecipeStore"/>).
 ///
 /// Fixed encodings are not recipes - nothing about them can be changed - and live in
 /// <see cref="CodecRunner"/> instead.
@@ -49,6 +49,20 @@ public sealed record Recipe
 
     /// <summary>One sentence for the picker; optional.</summary>
     public string? Description { get; set; }
+
+    /// <summary>What a line looks like, with named markers for the text that changes - see
+    /// <see cref="LinePattern"/>. The names are the user's; <see cref="Template"/> puts them back
+    /// together. Empty, the recipe takes any line whole, as <see cref="LinePlaceholder"/>.</summary>
+    public string Pattern { get; set; } = "";
+
+    /// <summary>With a <see cref="Pattern"/>: leave out lines that do not look like it, rather than
+    /// keep them as they are.</summary>
+    public bool DropUnmatchedLines { get; set; }
+
+    /// <summary>A pattern can throw text away, so there is no taking its result apart again; undo
+    /// is the way back.</summary>
+    [JsonIgnore]
+    public bool HasPattern => !string.IsNullOrWhiteSpace(Pattern);
 
     /// <summary>The text each line becomes, with <see cref="LinePlaceholder"/> where the line
     /// goes. Reversing needs exactly one placeholder, to know where an item starts and ends.</summary>

@@ -56,6 +56,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private Recipe loaded = new();
     private RecipeListRow? selectedRow;
     private string name = "";
+    private string pattern = "";
+    private bool dropUnmatchedLines;
     private string template = "";
     private int escapeIndex;
     private string separator = "";
@@ -66,6 +68,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private bool reverse;
     private string previewText = "";
     private string previewLineNumbers = "";
+    private string? previewUnmatched;
     private string? previewProblem;
     private string? storeProblem;
 
@@ -122,6 +125,29 @@ public sealed class RecipeEditorViewModel : ObservableObject
     }
 
     public string? Description => this.loaded.Description;
+
+    /// <summary>What a line looks like, in display form; empty to take any line whole. A recipe
+    /// with one cannot run in reverse, so typing one turns <see cref="Reverse"/> off.</summary>
+    public string Pattern
+    {
+        get => this.pattern;
+        set
+        {
+            if (this.reverse && !string.IsNullOrWhiteSpace(value))
+                Reverse = false;
+
+            SetSetting(ref this.pattern, value);
+            OnPropertyChanged(nameof(HasPattern));
+        }
+    }
+
+    public bool HasPattern => !string.IsNullOrWhiteSpace(Pattern);
+
+    public bool DropUnmatchedLines
+    {
+        get => this.dropUnmatchedLines;
+        set => SetSetting(ref this.dropUnmatchedLines, value);
+    }
 
     public string Template
     {
@@ -203,6 +229,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     public Recipe CurrentRecipe => new()
     {
         Description = this.loaded.Description,
+        Pattern = RecipeFieldText.FromDisplay(Pattern),
+        DropUnmatchedLines = DropUnmatchedLines,
         Template = RecipeFieldText.FromDisplay(Template),
         Escape = (TextEscape)EscapeIndex,
         Separator = RecipeFieldText.FromDisplay(Separator),
@@ -226,6 +254,14 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         get => this.previewLineNumbers;
         private set => SetField(ref this.previewLineNumbers, value);
+    }
+
+    /// <summary>How many of the preview's lines do not look like <see cref="Pattern"/>, and what
+    /// happens to them; null when they all do.</summary>
+    public string? PreviewUnmatched
+    {
+        get => this.previewUnmatched;
+        private set => SetField(ref this.previewUnmatched, value);
     }
 
     /// <summary>Why there is no preview: the input does not fit the recipe. Applying would fail
@@ -441,6 +477,11 @@ public sealed class RecipeEditorViewModel : ObservableObject
     /// <summary>Puts <paramref name="recipe"/> in the fields without making it the saved state.</summary>
     private void LoadDraft(Recipe recipe)
     {
+        if (recipe.HasPattern)
+            Reverse = false;
+
+        this.pattern = RecipeFieldText.ToDisplay(recipe.Pattern);
+        this.dropUnmatchedLines = recipe.DropUnmatchedLines;
         this.template = RecipeFieldText.ToDisplay(recipe.Template);
         this.escapeIndex = (int)recipe.Escape;
         this.separator = RecipeFieldText.ToDisplay(recipe.Separator);
@@ -449,7 +490,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
         this.trimLines = recipe.TrimLines;
         this.skipBlankLines = recipe.SkipBlankLines;
 
-        foreach (string changed in new[] { nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
+        foreach (string changed in new[] { nameof(Pattern), nameof(HasPattern), nameof(DropUnmatchedLines), nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
                      nameof(Close), nameof(TrimLines), nameof(SkipBlankLines), nameof(Description), nameof(IsModified) })
             OnPropertyChanged(changed);
 
@@ -468,19 +509,24 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private void RefreshPreview()
     {
         var output = new ArrayBufferWriter<byte>();
+        long unmatched;
         try
         {
-            RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None);
+            unmatched = RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None);
         }
         catch (TransformException ex)
         {
             PreviewProblem = ex.Message;
+            PreviewUnmatched = null;
             PreviewText = "";
             PreviewLineNumbers = "";
             return;
         }
 
         PreviewProblem = null;
+        PreviewUnmatched = unmatched == 0
+            ? null
+            : $"{unmatched:N0} {(unmatched == 1 ? "line doesn’t" : "lines don’t")} match, {(DropUnmatchedLines ? "dropped" : "left as is")}";
         string text = Encoding.UTF8.GetString(output.WrittenSpan);
         PreviewText = text.Length > PreviewOutputChars ? text[..PreviewOutputChars] + "\n…" : text;
         PreviewLineNumbers = LineNumbers(PreviewText);

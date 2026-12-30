@@ -8,8 +8,8 @@
         x:Class="Argonaut.Features.Raw.Recipes.RecipeEditorDialog"
         x:DataType="recipes:RecipeEditorViewModel"
         Title="Recipes"
-        Width="860" Height="660"
-        MinWidth="680" MinHeight="480"
+        Width="860" Height="760"
+        MinWidth="680" MinHeight="580"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppWindowBackgroundBrush}">
     <Window.Styles>
@@ -172,7 +172,8 @@
                                Foreground="{DynamicResource AppMutedTextBrush}"
                                IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="segments" VerticalAlignment="Top">
+                <Border Grid.Column="1" Classes="segments" VerticalAlignment="Top"
+                        IsVisible="{Binding !HasPattern}">
                     <StackPanel Orientation="Horizontal">
                         <Button Classes="segment" Classes.chosen="{Binding IsForward}" Click="OnForward"
                                 Content="Make a list"
@@ -187,10 +188,22 @@
             <!-- The recipe's settings, labels above their fields. -->
             <StackPanel Grid.Row="1" Spacing="10">
                 <StackPanel>
+                    <TextBlock Classes="fieldlabel" Text="Each line looks like" />
+                    <TextBox Classes="literal"
+                             Text="{Binding Pattern, Mode=TwoWay}"
+                             PlaceholderText="Any line. Or describe it, e.g. '{key}' => {value}"
+                             ToolTip.Tip="A space matches any spacing, \t one tab. End with ... to repeat a marker, as in {field}, ..." />
+                    <TextBlock Margin="0,6,0,0"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="Names in {braces} aren’t fixed keywords. They’re markers you make up, each standing for whatever text is in that place. Use a marker again below to keep its text, or leave it out to drop it. Only {line}, the whole line, is built in." />
+                </StackPanel>
+                <StackPanel>
                     <TextBlock Classes="fieldlabel" Text="Each line becomes" />
                     <TextBox Classes="literal"
                              Text="{Binding Template, Mode=TwoWay}"
-                             ToolTip.Tip="{}{line} stands for the line. \n is a line break, \t a tab." />
+                             ToolTip.Tip="Your markers from above, or {line} for the whole line. \n is a line break, \t a tab." />
                 </StackPanel>
                 <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
                     <StackPanel Grid.Column="0">
@@ -218,6 +231,8 @@
                 <StackPanel Orientation="Horizontal" Spacing="20">
                     <CheckBox Classes="compact" IsChecked="{Binding TrimLines, Mode=TwoWay}" Content="Trim spaces" />
                     <CheckBox Classes="compact" IsChecked="{Binding SkipBlankLines, Mode=TwoWay}" Content="Skip blank lines" />
+                    <CheckBox Classes="compact" IsChecked="{Binding DropUnmatchedLines, Mode=TwoWay}" Content="Drop lines that don’t match"
+                              IsVisible="{Binding HasPattern}" />
                 </StackPanel>
             </StackPanel>
 
@@ -237,6 +252,11 @@
                             <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" />
                             <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
                             <TextBlock Text="{Binding PreviewCaption}" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
+                            <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}"
+                                       IsVisible="{Binding PreviewUnmatched, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <TextBlock Text="{Binding PreviewUnmatched}" FontSize="11"
+                                       Foreground="{DynamicResource AppEditMarkBrush}"
+                                       IsVisible="{Binding PreviewUnmatched, Converter={x:Static ObjectConverters.IsNotNull}}" />
                         </StackPanel>
                     </Border>
                     <ScrollViewer Grid.Row="1"

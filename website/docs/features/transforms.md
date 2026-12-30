@@ -99,8 +99,10 @@ work the same way, but the pattern describes only the piece to change:
 | `password is {secret}` | `password is redacted` | `the password is abc, ok` | `the password is redacted, ok` |
 | `"token": {secret}` | `"token": "redacted"` | `{"token": "a b", "n": 1}` | `{"token": "redacted", "n": 1}` |
 | `'{text}'` | `"{text}"` | `f('a', x)` | `f("a", x)` |
+| `{key}:` | `"{key}":` | `url: http://a.b` | `"url": http://a.b` |
 
-When nothing follows the last marker, its text stops at the closing quote if it's quoted, or at the next space or
+A marker with nothing before it starts at the start of the line, so `{key}:` changes only the first
+colon there. When nothing follows the last marker, its text stops at the closing quote if it's quoted, or at the next space or
 punctuation. To stop somewhere else, type what comes next: `password={secret};` reads up to the
 semicolon.
 
@@ -115,6 +117,11 @@ it, and an unquoted secret with a space or comma in it is only hidden up to ther
 above what the recipe makes of it. Choose what
 the recipe does at the top, and the settings for that kind appear below it. To make a new one, press
 **+**, which starts from the settings on screen, then give it a name and a description.
+
+If you'd rather not write the pattern yourself, open **Work it out from an example**, edit the line
+shown into what you want and press **Work it out**. Argonaut fills in the pattern and shows the result.
+If another line comes out wrong, click it in the source and correct it too: the pattern then has to
+fit both. Remove an example, or press **Start again**, if they don't agree.
 
 A list recipe also says what goes between items, before the first and after the last. Every kind can
 escape values, trim spaces and skip blank lines. Change a bundled recipe and it's saved as your own; delete yours and the bundled one comes back.

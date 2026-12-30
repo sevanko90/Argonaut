@@ -225,6 +225,114 @@ public class RecipeEditorViewModelTests
         Assert.Equal("\n●", editor.SourceMarks);
     }
 
+    private static RecipeEditorViewModel EditorWithExamples(string document)
+    {
+        var editor = Editor(document);
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.IsExampleSectionOpen = true;
+        return editor;
+    }
+
+    private static int[] ExampleLines(RecipeEditorViewModel editor) => editor.Examples.Select(e => e.Line).ToArray();
+
+    [Fact]
+    public void AnEditedLine_FillsInThePattern()
+    {
+        var editor = EditorWithExamples("[\n  'name' => 'Full name',\n  'age' => 12,\n];\n");
+        var example = Assert.Single(editor.Examples);
+        Assert.Equal((2, "'name' => 'Full name',"), (example.Line, example.Before));
+
+        Assert.False(editor.LearnFromExamples());
+        Assert.Equal("", editor.Pattern);
+
+        example.After = "name";
+        Assert.True(editor.LearnFromExamples());
+
+        Assert.Equal(("'{part}' => {rest}", "{part}"), (editor.Pattern, editor.Template));
+        Assert.Equal("[\nname\nage\n];\n", editor.PreviewText);
+    }
+
+    [Fact]
+    public void ClickingAround_KeepsOnlyTheLinesThatWereEdited()
+    {
+        var editor = EditorWithExamples("a=1\nb=2\nc=3\n");
+        editor.PickExampleLine(2);
+        Assert.Equal([2], ExampleLines(editor));
+
+        editor.Examples[0].After = "b";
+        editor.PickExampleLine(1);
+        editor.PickExampleLine(3);
+        Assert.Equal([2, 3], ExampleLines(editor));
+
+        editor.PickExampleLine(2);
+        Assert.Equal([2, 3], ExampleLines(editor));
+        Assert.Equal("b", editor.Examples[0].After);
+    }
+
+    [Fact]
+    public void AnotherLine_StartsFromItsResult_AndHasToComeOutRightToo()
+    {
+        var editor = EditorWithExamples("- [One](https://a.b/c)\n- [Two, too](https://d.e)\n");
+        editor.Examples[0].After = "<a href=\"https://a.b/c\">One</a>";
+        Assert.True(editor.LearnFromExamples());
+
+        editor.PickExampleLine(2);
+        Assert.Equal(editor.PreviewText.Split('\n')[1], editor.Examples[1].After);
+        editor.Examples[1].After = "<a href=\"https://d.e\">Two, too</a>";
+        Assert.True(editor.LearnFromExamples());
+
+        Assert.Equal("<a href=\"https://a.b/c\">One</a>\n<a href=\"https://d.e\">Two, too</a>\n", editor.PreviewText);
+    }
+
+    [Fact]
+    public void ExamplesThatDisagree_AreNamed_AndRemovingOneSettlesIt()
+    {
+        var editor = EditorWithExamples("a=1\nb=2\n");
+        editor.Pattern = "{mine}";
+        editor.Template = "{mine}";
+        editor.Examples[0].After = "a";
+        editor.PickExampleLine(2);
+        editor.Examples[1].After = "2";
+
+        Assert.False(editor.LearnFromExamples());
+        Assert.Contains("lines 1 and 2", editor.ExampleNote);
+        Assert.Equal("{mine}", editor.Pattern);
+
+        editor.RemoveExample(editor.Examples[1]);
+        Assert.Null(editor.ExampleNote);
+        Assert.True(editor.LearnFromExamples());
+        Assert.Equal("a\nb\n", editor.PreviewText);
+    }
+
+    [Fact]
+    public void StartingAgain_LeavesOneUneditedLine()
+    {
+        var editor = EditorWithExamples("a=1\nb=2\n");
+        editor.Examples[0].After = "a";
+        editor.PickExampleLine(2);
+
+        editor.StartExamplesAgain();
+
+        Assert.False(Assert.Single(editor.Examples).IsEdited);
+    }
+
+    [Fact]
+    public void ChangingTheKindOrTheRecipe_ForgetsTheExamples()
+    {
+        var editor = EditorWithExamples("a=1\nb=2\n");
+        editor.Examples[0].After = "a";
+        Assert.True(editor.LearnFromExamples());
+
+        editor.Action = RecipeAction.ReplaceInLines;
+        Assert.Null(editor.ExampleNote);
+        editor.Examples[0].After = "a=x";
+        Assert.True(editor.LearnFromExamples());
+        Assert.Equal("a=x\nb=2\n", editor.PreviewText);
+
+        editor.SelectedRow = Row(editor, "SQL IN list");
+        Assert.Empty(editor.Examples);
+    }
+
     [Fact]
     public void ADescription_IsEditedAndSavedWithTheRecipe()
     {

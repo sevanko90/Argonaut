@@ -17,9 +17,43 @@ public partial class RecipeEditorDialog : Window
     public RecipeEditorDialog()
     {
         InitializeComponent();
+
+        // A text block handles the click itself, to select.
+        SourceLines.AddHandler(PointerReleasedEvent, OnSourceClicked, handledEventsToo: true);
     }
 
     private RecipeEditorViewModel Editor => (RecipeEditorViewModel)DataContext!;
+
+    private void OnToggleExamples(object? sender, RoutedEventArgs e) => Editor.IsExampleSectionOpen = !Editor.IsExampleSectionOpen;
+
+    private void OnLearn(object? sender, RoutedEventArgs e) => Editor.LearnFromExamples();
+
+    private void OnStartExamplesAgain(object? sender, RoutedEventArgs e) => Editor.StartExamplesAgain();
+
+    private void OnRemoveExample(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Control { DataContext: RecipeExampleRow row })
+            Editor.RemoveExample(row);
+    }
+
+    /// <summary>Enter fills in the pattern rather than pressing Apply.</summary>
+    private void OnExampleKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+
+        e.Handled = true;
+        Editor.LearnFromExamples();
+    }
+
+    private void OnSourceClicked(object? sender, PointerReleasedEventArgs e)
+    {
+        // Dragging selects text to copy, and is not a choice of line.
+        if (!Editor.IsExampleSectionOpen || e.InitialPressMouseButton != MouseButton.Left || SourceLines.SelectedText.Length > 0)
+            return;
+
+        Editor.PickExampleLine((int)(e.GetPosition(SourceLines).Y / SourceLines.LineHeight) + 1);
+    }
 
     private void OnForward(object? sender, RoutedEventArgs e) => Editor.Reverse = false;
 

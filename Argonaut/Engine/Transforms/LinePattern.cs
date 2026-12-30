@@ -26,7 +26,9 @@ namespace Argonaut.Engine.Transforms;
 /// It describes a whole line (<see cref="TryMatch"/>) or, with <see cref="RecipeAction.ReplaceInLines"/>,
 /// a piece of one that may appear several times (<see cref="TryFindNext"/>). A piece whose pattern
 /// ends in a marker has no text to say where that value stops, so it stops where values usually
-/// do: at its closing quote, or the next space or punctuation.
+/// do: at its closing quote, or the next space or punctuation. One that starts with a marker is
+/// looked for only at the start of the line, so <c>{key}:</c> is not also the <c>http:</c> in a
+/// key's value.
 ///
 /// Matching scans forward over the line's UTF-8 bytes and never goes back to retry an earlier
 /// marker: running to the first occurrence is always right when the last literal is anchored to
@@ -89,8 +91,8 @@ internal sealed class LinePattern
         if (markers.Count == 0 && !replacing)
             throw new TransformException($"{patternBox} needs at least one marker, such as {{name}}, for the text that changes.");
 
-        if (replacing && markers.Count > 0 && markers[0].Start == 0)
-            throw new TransformException($"{patternBox} needs some text before {{{markers[0].Name}}} to look for.");
+        if (replacing && markers.Count == 1 && markers[0].Start == 0 && markers[0].End == pattern.Length)
+            throw new TransformException($"{patternBox} needs some text before or after {{{markers[0].Name}}} to look for.");
 
         var names = new List<string>();
         for (int i = 0; i < markers.Count; i++)
@@ -195,7 +197,10 @@ internal sealed class LinePattern
     public bool TryFindNext(ReadOnlySpan<byte> line, int from, List<Range> values, out int start, out int end)
     {
         end = 0;
-        while (this.literals[0].TryFind(line, from, out start, out int at))
+        bool startsLine = this.hasMarkers && ReferenceEquals(this.literals[0], Literal.Empty);
+        start = 0;
+        int at = 0;
+        while (startsLine ? from == 0 : this.literals[0].TryFind(line, from, out start, out at))
         {
             values.Clear();
             if (!this.hasMarkers)
@@ -212,6 +217,9 @@ internal sealed class LinePattern
 
                 // Text not found after this start is not after a later one either.
                 if (!TryFindEnd(following, this.literals[i - 1], line, at, out int valueEnd, out int next))
+                    return false;
+
+                if (startsLine && valueEnd == 0)
                     return false;
 
                 values.Add(at..valueEnd);

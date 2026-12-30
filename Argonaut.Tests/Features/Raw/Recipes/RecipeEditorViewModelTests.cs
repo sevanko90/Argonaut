@@ -199,10 +199,12 @@ public class RecipeEditorViewModelTests
         Assert.Equal("[\n'a' => 1,\n\n'b' => 2\n];\n", editor.SourceText);
         Assert.Equal("1\n2\n3\n4\n5", editor.SourceLineNumbers);
         Assert.Equal("●\n\n\n\n●", editor.SourceMarks);
+        Assert.Equal([new("[\n", true), new("'a' => 1,\n\n'b' => 2\n", false), new("];\n", true)], editor.SourceSpans);
 
         editor.Pattern = "{key";
         Assert.NotNull(editor.PreviewProblem);
         Assert.Equal("", editor.SourceMarks);
+        Assert.Equal([new(editor.SourceText, false)], editor.SourceSpans);
     }
 
     [Theory]

@@ -85,7 +85,7 @@ whole line.
 - `...` at the end repeats a single marker for however many fields a line has.
 
 Lines that don't match are left as they are, or removed if you tick **Drop lines that don't match**.
-The editor puts a dot beside each one in the source. Only a list can be reversed, since the other
+The editor dims each one in the source and puts a dot beside it. Only a list can be reversed, since the other
 kinds can throw text away, but Undo always gives the document back.
 
 ### Replace in lines

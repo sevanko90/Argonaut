@@ -104,6 +104,9 @@
             <Setter Property="FontSize" Value="12" />
             <Setter Property="LineHeight" Value="20" />
         </Style>
+        <Style Selector="Run.unmatched">
+            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+        </Style>
         <Style Selector="TextBlock.gutter">
             <Setter Property="MinWidth" Value="28" />
             <Setter Property="TextAlignment" Value="Right" />
@@ -306,7 +309,7 @@
                                 <TextBlock Text="{Binding PreviewCaption}" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
                                 <TextBlock Text="{Binding PreviewUnmatched, StringFormat='● {0}'}" FontSize="11"
                                            Margin="6,0,0,0"
-                                           Foreground="{DynamicResource AppEditMarkBrush}"
+                                           Foreground="{DynamicResource AppMutedTextBrush}"
                                            IsVisible="{Binding PreviewUnmatched, Converter={x:Static ObjectConverters.IsNotNull}}" />
                             </StackPanel>
                         </Border>
@@ -317,8 +320,9 @@
                                 <TextBlock Grid.Column="0" Classes="panetext gutter" Text="{Binding SourceLineNumbers}" />
                                 <TextBlock Grid.Column="1" Classes="panetext" Text="{Binding SourceMarks}"
                                            TextAlignment="Center"
-                                           Foreground="{DynamicResource AppEditMarkBrush}" />
-                                <SelectableTextBlock Grid.Column="2" Classes="panetext" Text="{Binding SourceText}" Margin="0,0,12,0" />
+                                           Foreground="{DynamicResource AppMutedTextBrush}" />
+                                <SelectableTextBlock Grid.Column="2" Classes="panetext"
+                                                     Inlines="{Binding SourceSpans, Converter={x:Static recipes:SourceSpanInlines.Converter}}" Margin="0,0,12,0" />
                             </Grid>
                         </ScrollViewer>
                     </Grid>

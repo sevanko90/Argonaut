@@ -71,6 +71,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private string previewText = "";
     private string previewLineNumbers = "";
     private string sourceMarks = "";
+    private IReadOnlyList<SourceSpan> sourceSpans;
     private string? previewUnmatched;
     private string? previewProblem;
     private string? storeProblem;
@@ -84,6 +85,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
         (this.previewInput, this.previewInputLines, this.previewIsPartial) = ReadPreviewInput(document);
         SourceText = ShownLines(this.previewInput);
         SourceLineNumbers = LineNumbers(SourceText);
+        this.sourceSpans = Spans(SourceText, []);
 
         Rows = new ObservableCollection<RecipeListRow>();
         Reload(initial);
@@ -299,6 +301,14 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         get => this.sourceMarks;
         private set => SetField(ref this.sourceMarks, value);
+    }
+
+    /// <summary><see cref="SourceText"/> split where matching lines meet ones that don't, so the
+    /// latter can be drawn fainter.</summary>
+    public IReadOnlyList<SourceSpan> SourceSpans
+    {
+        get => this.sourceSpans;
+        private set => SetField(ref this.sourceSpans, value);
     }
 
     public string PreviewText
@@ -581,14 +591,14 @@ public sealed class RecipeEditorViewModel : ObservableObject
         {
             PreviewProblem = ex.Message;
             PreviewUnmatched = null;
-            SourceMarks = "";
+            ShowUnmatched([]);
             PreviewText = "";
             PreviewLineNumbers = "";
             return;
         }
 
         PreviewProblem = null;
-        SourceMarks = Marks(unmatched);
+        ShowUnmatched(unmatched);
         PreviewUnmatched = unmatched.Count == 0
             ? null
             : $"{unmatched.Count:N0} {(unmatched.Count == 1 ? "line doesn’t" : "lines don’t")} match, {(DropUnmatchedLines ? "dropped" : "left as is")}";
@@ -607,6 +617,47 @@ public sealed class RecipeEditorViewModel : ObservableObject
             shown.Replace(alsoBreaks, ' ');
 
         return shown.ToString();
+    }
+
+    private void ShowUnmatched(List<int> lines)
+    {
+        // The same lines as before leave the text alone, which keeps what is selected in it.
+        string marks = Marks(lines);
+        if (marks == SourceMarks)
+            return;
+
+        SourceMarks = marks;
+        SourceSpans = Spans(SourceText, lines);
+    }
+
+    private static List<SourceSpan> Spans(string text, List<int> unmatchedLines)
+    {
+        var spans = new List<SourceSpan>();
+        int spanStart = 0, lineStart = 0, next = 0;
+        bool spanUnmatched = false;
+        for (int line = 1; lineStart < text.Length; line++)
+        {
+            bool unmatched = next < unmatchedLines.Count && unmatchedLines[next] == line;
+            if (unmatched)
+                next++;
+
+            if (unmatched != spanUnmatched)
+            {
+                if (lineStart > spanStart)
+                    spans.Add(new SourceSpan(text[spanStart..lineStart], spanUnmatched));
+
+                spanStart = lineStart;
+                spanUnmatched = unmatched;
+            }
+
+            int newline = text.IndexOf('\n', lineStart);
+            lineStart = newline < 0 ? text.Length : newline + 1;
+        }
+
+        if (spanStart < text.Length)
+            spans.Add(new SourceSpan(text[spanStart..], spanUnmatched));
+
+        return spans;
     }
 
     private static string Marks(List<int> lines)

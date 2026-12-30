@@ -114,7 +114,7 @@ it, and an unquoted secret with a space or comma in it is only hidden up to ther
 **Edit recipes…** opens the recipe editor, with the start of the current document
 above what the recipe makes of it. Choose what
 the recipe does at the top, and the settings for that kind appear below it. To make a new one, press
-**+**, which starts from the settings on screen.
+**+**, which starts from the settings on screen, then give it a name and a description.
 
 A list recipe also says what goes between items, before the first and after the last. Every kind can
 escape values, trim spaces and skip blank lines. Change a bundled recipe and it's saved as your own; delete yours and the bundled one comes back.

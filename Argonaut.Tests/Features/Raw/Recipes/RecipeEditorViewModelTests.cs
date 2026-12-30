@@ -226,6 +226,49 @@ public class RecipeEditorViewModelTests
     }
 
     [Fact]
+    public void ADescription_IsEditedAndSavedWithTheRecipe()
+    {
+        var store = Store();
+        store.Save("Pipes", new Recipe { Separator = "|" });
+        var editor = Editor("a\nb\n", store);
+        editor.SelectedRow = Row(editor, "Pipes", isUser: true);
+        Assert.Equal("", editor.Description);
+        Assert.False(editor.IsModified);
+
+        editor.Description = " Joins with pipes. ";
+        Assert.True(editor.IsModified);
+
+        Assert.True(editor.SaveChanges());
+        Assert.False(editor.IsModified);
+        Assert.Equal("Joins with pipes.", editor.Description);
+        Assert.Equal("Joins with pipes.", store.Load(editor.SelectedEntry!.Value)!.Description);
+
+        editor.Description = "Something else";
+        editor.Revert();
+        Assert.Equal("Joins with pipes.", editor.Description);
+
+        editor.Description = " ";
+        Assert.True(editor.SaveChanges());
+        Assert.Null(store.Load(editor.SelectedEntry!.Value)!.Description);
+    }
+
+    [Fact]
+    public void RenamingWithAnUnsavedDescription_KeepsIt()
+    {
+        var store = Store();
+        store.Save("Pipes", new Recipe { Separator = "|" });
+        var editor = Editor("a", store);
+        editor.SelectedRow = Row(editor, "Pipes", isUser: true);
+
+        editor.Description = "Joins with pipes.";
+        editor.Name = "Bars";
+        Assert.True(editor.Rename());
+
+        Assert.Equal("Joins with pipes.", editor.Description);
+        Assert.True(editor.IsModified);
+    }
+
+    [Fact]
     public void AShortDocument_IsPreviewedWhole()
     {
         Assert.Equal("whole document", Editor("a\nb").PreviewCaption);
@@ -296,7 +339,7 @@ public class RecipeEditorViewModelTests
         Assert.Contains(RecipeEditorViewModel.NewRecipeName, Listed(editor));
         Assert.True(editor.IsUserRecipe);
         Assert.Equal("|", editor.Separator);
-        Assert.Null(editor.Description);
+        Assert.Equal("", editor.Description);
     }
 
     [Fact]

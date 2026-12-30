@@ -57,6 +57,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private RecipeListRow? selectedRow;
     private string name = "";
     private string pattern = "";
+    private string description = "";
     private RecipeAction action;
     private bool ignoreCase;
     private bool dropUnmatchedLines;
@@ -131,7 +132,17 @@ public sealed class RecipeEditorViewModel : ObservableObject
         set => SetField(ref this.name, value);
     }
 
-    public string? Description => this.loaded.Description;
+    /// <summary>One sentence on what the recipe is for, empty without one. Saved with the settings,
+    /// but no part of what the recipe does, so the preview does not follow it.</summary>
+    public string Description
+    {
+        get => this.description;
+        set
+        {
+            if (SetField(ref this.description, value ?? ""))
+                OnPropertyChanged(nameof(IsModified));
+        }
+    }
 
     /// <summary>What kind of recipe this is. Chosen first, as it decides which settings show; only a
     /// list has a <see cref="Reverse"/>, so choosing another kind turns that off.</summary>
@@ -272,7 +283,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     /// <summary>The recipe as the fields now describe it.</summary>
     public Recipe CurrentRecipe => new()
     {
-        Description = this.loaded.Description,
+        Description = DescriptionToSave,
         Pattern = RecipeFieldText.FromDisplay(Pattern),
         Action = Action,
         IgnoreCase = IgnoreCase,
@@ -285,6 +296,13 @@ public sealed class RecipeEditorViewModel : ObservableObject
         TrimLines = TrimLines,
         SkipBlankLines = SkipBlankLines,
     };
+
+    /// <summary>As the file has it until it is edited, so one written by hand with stray spaces does
+    /// not open as modified.</summary>
+    private string? DescriptionToSave =>
+        Description == (this.loaded.Description ?? "") ? this.loaded.Description
+        : string.IsNullOrWhiteSpace(Description) ? null
+        : Description.Trim();
 
     /// <summary>The fields differ from the recipe as it was loaded or last saved.</summary>
     public bool IsModified => CurrentRecipe != this.loaded;
@@ -548,6 +566,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
         if (!recipe.IsReversible)
             Reverse = false;
 
+        this.description = recipe.Description ?? "";
         this.pattern = RecipeFieldText.ToDisplay(recipe.Pattern);
         this.action = recipe.Action;
         this.ignoreCase = recipe.IgnoreCase;

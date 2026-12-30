@@ -198,7 +198,16 @@
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppMutedTextBrush}"
-                               IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                               IsVisible="{Binding !IsUserRecipe}" />
+                    <TextBox Text="{Binding Description, Mode=TwoWay}"
+                             IsVisible="{Binding IsUserRecipe}"
+                             PlaceholderText="Add a description"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             MinHeight="28"
+                             Padding="6,4"
+                             Margin="-7,4,0,0"
+                             KeyDown="OnDescriptionKeyDown" />
                 </StackPanel>
             </Grid>
 

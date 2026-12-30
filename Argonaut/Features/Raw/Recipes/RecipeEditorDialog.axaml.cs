@@ -59,6 +59,14 @@ public partial class RecipeEditorDialog : Window
         Editor.Rename();
     }
 
+    /// <summary>Enter ends a sentence out of habit, and would otherwise press Apply: the dialog would
+    /// close with the description unsaved.</summary>
+    private void OnDescriptionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+            e.Handled = true;
+    }
+
     /// <summary>A rename rebuilds the list, and focus leaving the name box is often a click on
     /// that list - whose selection commit would then index into rows that have gone. So it waits
     /// for the click to finish (see CLAUDE.md, UiDeferral).</summary>

@@ -5,6 +5,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Locations;
@@ -78,9 +79,23 @@ public partial class App : Application
         };
     }
 
+    /// <summary>
+    /// Loads the bold of the monospaced font before anything asks for its semibold, which it does
+    /// not have. Avalonia 12.1 then answers every semibold request with the one bold; with no bold
+    /// loaded it makes a new font for each - every table header laid out, every schema label drawn -
+    /// and never lets go of it, at about 120 KB a time. The tabs measurement (TabsBaseline) shows
+    /// it as memory kept after closing tables.
+    /// </summary>
+    private void LoadMonoBold()
+    {
+        if (Resources["AppMonoFontFamily"] is FontFamily mono)
+            FontManager.Current.TryGetGlyphTypeface(new Typeface(mono, weight: FontWeight.Bold), out _);
+    }
+
     public override void OnFrameworkInitializationCompleted()
     {
         log.Write($"OnFrameworkInitializationCompleted: ApplicationLifetime={ApplicationLifetime?.GetType().Name}");
+        LoadMonoBold();
 
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {

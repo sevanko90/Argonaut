@@ -35,9 +35,9 @@ Each tab is an independent copy of what the window holds today. `Engine` and the
 2. **Done:** extract the tab view model, still one tab, no visible change.
 3. **Done:** lift shared state to the window: sweeps, saved sources, response deletion, save conflicts, unsubscribing on close. Tested with two tab view models and no new UI.
 4. **Done:** tab host and strip (attached tabs below the toolbar, chosen from screenshots), open routing, shortcuts and quit flow.
-5. **Measure and document:** several multi-GB files open and indexing at once, switch time, memory returned on close. Then `architecture.md`, `CLAUDE.md` and the website.
+5. **Measure and document:** several multi-GB files open and indexing at once, switch time, memory returned on close. Then `architecture.md`, `CLAUDE.md` and the website. **Done**: see [tabs-benchmarks.md](tabs-benchmarks.md).
 
 ## Checks
 - Tests: switching never disposes a document; scroll, selection, undo and find survive it; closing mid-index, mid-search, mid-download and mid-save; quitting with two unsaved tabs; a closed tab is collectable. Race tests must fail without their fix.
-- Memory: an index keeps roughly 0.3-2.4 MB per GB of file, so idle tabs should be cheap. No eviction unless step 5 says otherwise. If parallel indexing thrashes the disk, background tabs will load when first shown.
+- Memory: an index keeps roughly 0.3-2.4 MB per GB of file, so idle tabs should be cheap. Measured at 24.7 MB for 12.6 GiB in five tabs, with parallel indexing faster than one at a time, so there is no eviction and background tabs index at once.
 - Try the real app on macOS and Windows after step 4, especially saving with two tabs on Windows.

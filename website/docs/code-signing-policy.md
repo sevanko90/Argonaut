@@ -37,10 +37,10 @@ The [releases page](https://github.com/sevanko90/Argonaut/releases) lists a SHA-
 each file. To compare it with your copy on Windows, run this in PowerShell:
 
 ```
-Get-FileHash .\Argonaut-win-Setup.exe
+Get-FileHash FILE
 ```
 
-On macOS and Linux, use `shasum -a 256` and the file's name.
+On macOS and Linux, use `shasum -a 256 FILE`. FILE is the name of the file you downloaded.
 
 If they differ, or something signed as Argonaut looks wrong, don't run it. Please report it in an
 [issue](https://github.com/sevanko90/Argonaut/issues).

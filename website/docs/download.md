@@ -10,7 +10,7 @@ Argonaut is free and open source. Pick your platform:
 
     64-bit installer. Keeps itself up to date.
 
-    [Download for Windows](https://github.com/sevanko90/Argonaut/releases/latest/download/Argonaut-win-Setup.exe){ .md-button .md-button--primary }
+    [Download for Windows](https://github.com/sevanko90/Argonaut/releases/latest/download/Argonaut-win.msi){ .md-button .md-button--primary }
 
 -   :material-apple:{ .lg .middle } __macOS__
 

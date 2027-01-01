@@ -29,6 +29,7 @@ them). Keep this in sync when the ownership chain changes.
   the view switcher (`SelectedView`) and the failure banner
   (`IsFailureBannerVisible`). The window's content binds to the active tab. Disposing it closes its
   document and stops it listening to what tabs share, so a closed tab is collectable.
+  `--tabs` measures it ([tabs-benchmarks.md](tabs-benchmarks.md)).
 - **What tabs share is built once, by `MainWindow`, and injected into each**: the
   `SavedSourceLibrary`, the `LineNumberingPreference`, the `DocumentViewCatalog` and `OpenTabs`. The
   response and unescaped folders are swept there too, before any tab can write to them.

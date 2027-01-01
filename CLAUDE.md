@@ -200,6 +200,19 @@ open, so every reader of the document's file must be let go of first:
   because the recovery is to remap and carry on with the edits. If the original cannot be reopened
   either, the stage is kept (`KeepStagedContent`) and never deleted: it may be the only copy.
 
+## Several documents are open at once
+
+Every open tab is a whole document: its view model, its index, its mapping and its view, which stays in
+the window hidden.
+
+- **What tabs share outlives every one of them.** A tab, document or view that subscribes to a shared
+  object (`SavedSourceLibrary`, `LineNumberingPreference`, a settings block) unsubscribes when disposed,
+  or closing the tab leaks the document.
+- **A static or a shared service must not assume one document.** Ask the tab (`ActiveTab`), or
+  `OpenTabs` for what the others are doing.
+- **After changing what a tab holds or how it closes, run the `--tabs` measurement**
+  (`docs/tabs-benchmarks.md`): what is kept after closing must not grow from round to round.
+
 ## UI-threading convention: rely on the dispatcher's SynchronizationContext
 
 Avalonia installs a `SynchronizationContext` on the UI thread, so an `await` in a method that *started* on the

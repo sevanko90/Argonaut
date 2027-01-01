@@ -41,7 +41,7 @@ public static class IndexMemoryBaseline
     private const int DefaultProcesses = 3;
     private const int WarmupMiB = 4;
 
-    private enum Kind
+    internal enum Kind
     {
         Text,
         Csv,
@@ -284,7 +284,7 @@ public static class IndexMemoryBaseline
     /// index segment fitted under the large object threshold made <i>Index kept</i> read double
     /// <i>Allocated</i>. The collection's own record of the heap does not.
     /// </summary>
-    private static long LiveHeap()
+    internal static long LiveHeap()
     {
         FullCollect();
         var collection = GC.GetGCMemoryInfo(GCKind.FullBlocking);
@@ -301,7 +301,7 @@ public static class IndexMemoryBaseline
 
     // ---- the documents -------------------------------------------------------------------
 
-    private static void Write(Kind kind, string path, long size)
+    internal static void Write(Kind kind, string path, long size)
     {
         switch (kind)
         {

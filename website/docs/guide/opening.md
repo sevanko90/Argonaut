@@ -38,6 +38,19 @@ in the text view, and back, without decoding again. The unescaped document is no
 opened, so Save becomes Save As and never writes it over the original; there is no way to save the
 escaped form. A request keeps its response as it arrived, and it is unescaped again when you reopen it.
 
+## Several at once
+
+Each document opens in its own **tab**, and they all index in the background together. Opening
+a file never replaces the one you have, and opening one that is already open brings its tab forward.
+An idle tab costs a few megabytes, however large its file, so there is no need to close them to save memory.
+
+- <kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Cmd</kbd>+<kbd>T</kbd> adds a tab, and <kbd>Ctrl</kbd>+<kbd>W</kbd> /
+  <kbd>Cmd</kbd>+<kbd>W</kbd> closes the one on show.
+- <kbd>Ctrl</kbd>+<kbd>Tab</kbd> goes to the next tab; add <kbd>Shift</kbd> for the previous one.
+- <kbd>Ctrl</kbd>/<kbd>Cmd</kbd>+<kbd>1</kbd> to <kbd>8</kbd> go to a tab by its place, and <kbd>9</kbd> to the last.
+
+A dot marks a tab with unsaved edits, and closing it asks first.
+
 ## Ways in
 
 From the start screen, or the toolbar once a document is open:

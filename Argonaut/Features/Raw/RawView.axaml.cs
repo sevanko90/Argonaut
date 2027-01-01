@@ -47,6 +47,7 @@ public partial class RawView : UserControl
         EditOverview.EditChosen += OnEditChosen;
         VerticalScrollBar.LayoutUpdated += OnScrollBarLaidOut;
         Surface.HintClicked += OnHintClicked;
+        HintCard.OpenRequested += decoded => subscribedViewModel?.OpenDecodedValue(decoded);
         Surface.MarkHovered += OnMarkHovered;
         MarkChip.Click += OnMarkChipClick;
         // On the popup's content, not the popup: the content is in a window of its own, so the

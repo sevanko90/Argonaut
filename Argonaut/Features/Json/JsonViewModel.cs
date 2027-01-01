@@ -81,8 +81,10 @@ public sealed class JsonViewModel : TreeDocumentViewModel
     /// <param name="schemaMatcher">Measures the catalog against the document - ranking the schema
     /// list and choosing a schema to bind unasked; null measures nothing (the nested per-NDJSON-line
     /// instances, whose owner does it).</param>
+    /// <param name="navigation">Where requests to leave this document go; null leaves them unanswered.</param>
     public JsonViewModel(JsonViewSettings viewSettings, SchemaBindings schemaBindings, JsonSchemaCatalog schemaCatalog,
-        ISystemLauncher? launcher = null, ISchemaMatcher? schemaMatcher = null) : base(viewSettings, launcher)
+        ISystemLauncher? launcher = null, ISchemaMatcher? schemaMatcher = null,
+        IDocumentNavigation? navigation = null) : base(viewSettings, launcher, navigation)
     {
         jsonViewSettings = viewSettings;
         this.schemaBindings = schemaBindings;
@@ -212,10 +214,8 @@ public sealed class JsonViewModel : TreeDocumentViewModel
     public bool OffersArrayTable { get; init; } = true;
 
     /// <summary>
-    /// Resolves the array starting at <paramref name="arrayStart"/> to a byte range and raises an
-    /// <see cref="ArrayTableService"/> request for it. Raising rather than acting keeps this view
-    /// model unaware of the shell, the same way the truncated-value link reaches the raw viewer
-    /// through <see cref="RawJumpService"/>.
+    /// Resolves the array starting at <paramref name="arrayStart"/> to a byte range and asks for it
+    /// to be opened as a table.
     /// </summary>
     public void RequestArrayTable(long arrayStart)
     {
@@ -233,7 +233,7 @@ public sealed class JsonViewModel : TreeDocumentViewModel
             return;
         }
 
-        ArrayTableService.Request(new ArrayTableRequest(
+        Navigation?.OpenArrayTable(new ArrayTableRequest(
             Origin!, arrayStart, end - arrayStart, JsonTreePaths.Format(JsonTreePaths.Segments(cursor, text))));
     }
 

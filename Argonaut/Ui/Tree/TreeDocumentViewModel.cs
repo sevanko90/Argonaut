@@ -38,6 +38,7 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
 
     private readonly ITreeViewSettings viewSettings;
     private readonly ISystemLauncher? launcher;
+    private readonly IDocumentNavigation? navigation;
 
     private IndexedSourceSession<ITreeIndex>? session;
     private TreeDocument? tree;
@@ -59,8 +60,10 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
 
     /// <param name="viewSettings">Where the default expand depth and indent guides are remembered.</param>
     /// <param name="launcher">Opens the links value hints offer; null opens none.</param>
-    protected TreeDocumentViewModel(ITreeViewSettings viewSettings, ISystemLauncher? launcher)
+    /// <param name="navigation">Where requests to leave this document go; null leaves them unanswered.</param>
+    protected TreeDocumentViewModel(ITreeViewSettings viewSettings, ISystemLauncher? launcher, IDocumentNavigation? navigation)
     {
+        this.navigation = navigation;
         this.viewSettings = viewSettings;
         this.launcher = launcher;
         showIndentGuides = viewSettings.ShowIndentGuides;
@@ -69,6 +72,9 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
     protected override IDocumentSession? Session => session;
 
     protected override IDisposable? MappedRows => growthMonitor is null && tree is null ? null : new CloseTree(this);
+
+    /// <summary>Where requests to leave this document go - see <see cref="IDocumentNavigation"/>.</summary>
+    protected IDocumentNavigation? Navigation => navigation;
 
     /// <summary>The remembered tree settings this document was built with.</summary>
     protected ITreeViewSettings ViewSettings => viewSettings;
@@ -295,6 +301,10 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
             launcher?.OpenAddress(address);
     }
 
+    /// <summary>Opens a value a hint decoded as a document of its own.</summary>
+    public void OpenDecodedValue(ExpandedValue decoded)
+        => navigation?.OpenDocument(new OpenDocumentRequest(decoded.Bytes, decoded.Title, "the decoded value"));
+
     private void ShowWhenReady(long offset)
     {
         revealAwaitingIndex = null;
@@ -384,13 +394,17 @@ public abstract class TreeDocumentViewModel : IndexedDocumentViewModel, IPathNav
         return Task.CompletedTask;
     }
 
-    /// <summary>Asks the shell to show the selected node in the raw text view, through
-    /// <see cref="RawJumpService"/> - the view model never learns the shell exists.</summary>
+    /// <summary>Shows the selected node in the raw text view.</summary>
     public void ShowSelectionInText()
     {
         if (SelectedByteRange is { } range)
-            RawJumpService.Request(range);
+            navigation?.ShowInTextView(range);
     }
+
+    /// <summary>Shows the byte at <paramref name="offset"/> in the raw text view. The offset is in
+    /// this document's bytes; an NDJSON line's start puts it in the file's.</summary>
+    public void ShowOffsetInText(long offset)
+        => navigation?.ShowInTextView(ByteRange.At(ScanTarget.Offset + offset));
 
     /// <summary>
     /// The view's selection moved to <paramref name="row"/>: works out its path and its value.

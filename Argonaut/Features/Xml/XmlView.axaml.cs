@@ -43,6 +43,7 @@ public partial class XmlView : UserControl
 
         Surface.SelectionChanged += OnSurfaceSelectionChanged;
         Surface.LinkClicked += OnLinkClicked;
+        HintCard.OpenRequested += decoded => subscribedViewModel?.OpenDecodedValue(decoded);
         Surface.ExpandLimitReached += OnExpandLimitReached;
         Surface.SizeChanged += OnSurfaceSizeChanged;
         scrollBars = new RowScrollBars(Surface, VerticalScrollBar, PanScrollBar);
@@ -173,7 +174,7 @@ public partial class XmlView : UserControl
         switch (e.Link)
         {
             case ViewInRawLink raw:
-                RawJumpService.Request(ByteRange.At((subscribedViewModel?.ScanTarget.Offset ?? 0) + raw.Offset));
+                subscribedViewModel?.ShowOffsetInText(raw.Offset);
                 break;
             case DateSchemeLink hint:
                 if (subscribedViewModel is { } hinted)

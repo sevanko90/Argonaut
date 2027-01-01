@@ -15,6 +15,7 @@ using Argonaut.Engine.Text;
 using Argonaut.Features.Xml.Indexing;
 using Argonaut.Features.Xml.Tree;
 using Argonaut.Ui.Documents;
+using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Find;
 using Argonaut.Ui.Launching;
 using Argonaut.Ui.Tree;
@@ -54,7 +55,8 @@ public sealed class XmlViewModel : TreeDocumentViewModel
 
     private IReadOnlyList<IValueHintProvider>? hintProviders;
 
-    public XmlViewModel(XmlViewSettings viewSettings, ISystemLauncher? launcher = null) : base(viewSettings, launcher)
+    public XmlViewModel(XmlViewSettings viewSettings, ISystemLauncher? launcher = null, IDocumentNavigation? navigation = null)
+        : base(viewSettings, launcher, navigation)
     {
         xmlSettings = viewSettings;
         HintSettings.HintsChanged += OnHintsChanged;

@@ -46,6 +46,7 @@ public partial class JsonView : UserControl
 
         Surface.SelectionChanged += OnSurfaceSelectionChanged;
         Surface.LinkClicked += OnLinkClicked;
+        HintCard.OpenRequested += decoded => subscribedViewModel?.OpenDecodedValue(decoded);
         Surface.ExpandLimitReached += OnExpandLimitReached;
         Surface.SizeChanged += OnSurfaceSizeChanged;
         scrollBars = new RowScrollBars(Surface, VerticalScrollBar, PanScrollBar);
@@ -167,8 +168,7 @@ public partial class JsonView : UserControl
         switch (e.Link)
         {
             case ViewInRawLink raw:
-                // The link's offset is in this document's bytes; an NDJSON line's start puts it in the file's.
-                RawJumpService.Request(ByteRange.At((subscribedViewModel?.ScanTarget.Offset ?? 0) + raw.Offset));
+                subscribedViewModel?.ShowOffsetInText(raw.Offset);
                 break;
             case ViewAsTableLink table:
                 subscribedViewModel?.RequestArrayTable(table.ArrayStart);

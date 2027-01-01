@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using Argonaut.Engine.Bytes;
 using Argonaut.Features.Raw;
+using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.ViewModels;
 
 namespace Argonaut.Features.Requests;
@@ -12,7 +13,10 @@ namespace Argonaut.Features.Requests;
 /// a body gets the editor's colouring, undo and line endings rather than a second, lesser editing
 /// behaviour. Owns the hosted view model and disposes it.
 /// </summary>
-public sealed class RequestBodyEditor(RawViewSettings settings) : ObservableObject, IDisposable
+/// <param name="settings">The raw view's settings.</param>
+/// <param name="navigation">Handed to the hosted editor, for a value it decodes to be opened as a
+/// document; null leaves that unanswered.</param>
+public sealed class RequestBodyEditor(RawViewSettings settings, IDocumentNavigation? navigation = null) : ObservableObject, IDisposable
 {
     private RawViewModel? editor;
 
@@ -48,7 +52,7 @@ public sealed class RequestBodyEditor(RawViewSettings settings) : ObservableObje
     public async Task LoadAsync(byte[] body)
     {
         int load = ++loads;
-        var next = new RawViewModel(settings);
+        var next = new RawViewModel(settings, navigation: navigation);
         await next.LoadAsync(new MemoryByteOrigin(body, BodyName, startsEditable: true));
 
         if (disposed || load != loads)

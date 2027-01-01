@@ -1,6 +1,5 @@
 using System;
 using Argonaut.Engine.Hints;
-using Argonaut.Ui.Documents.Navigation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -24,6 +23,10 @@ public partial class HintCard : UserControl
 
     public static readonly StyledProperty<bool> ShowIndentGuidesProperty =
         AvaloniaProperty.Register<HintCard, bool>(nameof(ShowIndentGuides), true);
+
+    /// <summary>The value on show is to be opened as a document of its own; the hosting view
+    /// passes it to its view model.</summary>
+    public event Action<ExpandedValue>? OpenRequested;
 
     private HintPreview? shown;
 
@@ -86,7 +89,7 @@ public partial class HintCard : UserControl
     private void OnOpen(object? sender, RoutedEventArgs e)
     {
         if (shown?.Decoded is { } decoded)
-            OpenDocumentService.Request(new OpenDocumentRequest(decoded.Bytes, decoded.Title, "the decoded value"));
+            OpenRequested?.Invoke(decoded);
         Card.IsOpen = false;
     }
 

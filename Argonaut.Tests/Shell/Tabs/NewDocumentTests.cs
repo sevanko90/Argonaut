@@ -15,7 +15,7 @@ namespace Argonaut.Tests.Shell.Tabs;
 public class NewDocumentTests
 {
     private static DocumentTabViewModel Shell(string? clipboard = null) =>
-        TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => Task.FromResult(clipboard is null ? null : Encoding.UTF8.GetBytes(clipboard)));
 
     [Fact]

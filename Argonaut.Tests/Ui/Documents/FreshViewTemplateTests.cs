@@ -30,7 +30,7 @@ public class FreshViewTemplateTests
         File.WriteAllText(a, string.Concat(Enumerable.Range(0, 200).Select(i => $"alpha line {i}\n")));
         File.WriteAllText(b, string.Concat(Enumerable.Range(0, 200).Select(i => $"bravo line {i}\n")));
 
-        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog());
         var host = new ContentControl();
         // Recycling, as a XAML DataTemplate is; the wrapper is what keeps it from reusing a view.
         host.DataTemplates.Add(new FreshViewTemplate

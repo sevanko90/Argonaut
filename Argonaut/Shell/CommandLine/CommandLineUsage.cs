@@ -38,7 +38,7 @@ public static class CommandLineUsage
     /// <summary>The usage line and the options - what the About box shows, under its own
     /// name and version.</summary>
     public static string Reference { get; } = string.Join(Environment.NewLine,
-        $"Usage: {AppInfo.Name} [FILE [FILE2]] [--lines RANGE | --bytes RANGE | --lines --filter FILE | --bytes --filter FILE] [--view VIEW]",
+        $"Usage: {AppInfo.Name} [FILE ...] [--lines RANGE | --bytes RANGE | --lines --filter FILE | --bytes --filter FILE] [--view VIEW]",
         "",
         Options);
 

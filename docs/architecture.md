@@ -6,14 +6,27 @@ them). Keep this in sync when the ownership chain changes.
 
 ## Shell
 
-- `MainWindow` (`Shell/MainWindow.axaml[.cs]`) is a thin view: window input (find shortcuts,
-  drag/drop), file picker, replace-confirmation dialog, toast, and the theme-mode reaction
+- `MainWindow` (`Shell/MainWindow.axaml[.cs]`) is a thin view: window input (tab and find
+  shortcuts, drag/drop), file picker, dialogs, toast, and the theme-mode reaction
   (variant + toggle icon). No file-open/close or status logic.
-- `MainWindowViewModel` holds what belongs to the window: `ActiveTab`, the theme and the content
-  font.
+- `MainWindowViewModel` holds what belongs to the window: the tabs and which is on show
+  (`ActiveTab`, never null), the theme and the content font.
+- **Opening goes through the window, which picks the tab.** An open takes the tab on show if that is
+  unused (`IsUnused`) and a new one otherwise, so it never replaces a document; a tab added for an
+  open that came to nothing goes again. A file or saved request a tab already shows, or is still
+  opening, brings that tab forward, and the file is read again if it changed on disk and has no
+  edits. Several files open in a tab each; two JSON files named on the command line are compared.
+- **Closing the last tab leaves it empty**, and the strip (`TabStripView`) shows only with two or
+  more. Quitting and restarting to update go through `MayLetGoOfAllAsync`, which brings each tab with
+  unsaved work forward and asks; a running save in any tab holds the window.
+- **Every open tab has its `DocumentTabView` in the window, hidden unless on show**, in a plain
+  `Panel`: a document view disposes its document when it leaves the window, so a host that swapped
+  them in and out would close what it hid. Disposing a tab takes it out of `OpenTabs`, which takes its
+  view out - after its document is gone. The toolbar, status bar, find bar and empty state are single
+  and follow the tab on show; the find term and status live in the tab for that reason.
 - `DocumentTabViewModel` (`Shell/Tabs`) is one open input and everything about it: the open/close
   lifecycle, `CurrentDocument`, status line, title, toolbar visibility, find controller,
-  the view switcher (`AvailableViews`/`SelectedView`) and the failure banner
+  the view switcher (`SelectedView`) and the failure banner
   (`IsFailureBannerVisible`). The window's content binds to the active tab. Disposing it closes its
   document and stops it listening to what tabs share, so a closed tab is collectable.
 - **What tabs share is built once, by `MainWindow`, and injected into each**: the
@@ -24,7 +37,7 @@ them). Keep this in sync when the ownership chain changes.
   an excerpt or selection, or as a comparison's side - and is refused if so; an open is refused while
   another tab is saving that file, checked again as reading starts (`TryStartOpening`), since a
   question to the user may have been answered in between.
-- `MainWindow.axaml` binds `ContentControl.Content="{Binding CurrentDocument}"`; implicit
+- `DocumentTabView.axaml` binds `ContentControl.Content="{Binding CurrentDocument}"`; implicit
   `DataTemplate`s map each document view model to its view (`JsonViewModel`→`JsonView`, etc.),
   including `IncompatibleViewModel`→`IncompatibleView`. `EmptyStateView` shows when `!IsFileOpen`.
 - File loading is injectable via `DocumentTabViewModel.DocumentLoader`, shaped
@@ -228,7 +241,7 @@ them). Keep this in sync when the ownership chain changes.
   `currentKind` before reassigning `SelectedView`.
 - `SwitchViewAsync` re-indexes the *same* origin as a different kind, opening a fresh source
   over it rather than re-materialising anything: unlike `OpenPathAsync`, it
-  skips the replace-confirmation and doesn't touch saved sources, but otherwise shares the exact
+  doesn't touch saved sources, but otherwise shares the exact
   publish path (`LoadAndPublishAsync`) — including the staleness guard and the pre-flight/failure
   handling below.
 

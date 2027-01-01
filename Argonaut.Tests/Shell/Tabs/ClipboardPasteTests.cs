@@ -14,18 +14,16 @@ namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// Opening the clipboard as a document. The clipboard itself is a delegate on the view model, so
-/// these drive the whole flow - read, size check, confirm, detect, publish - with no real
+/// these drive the whole flow - read, size check, detect, publish - with no real
 /// clipboard and no Avalonia.
 /// </summary>
 public class ClipboardPasteTests
 {
-    private static DocumentTabViewModel WithClipboard(string? text,
-        Func<string, Task<bool>>? confirmReplace = null)
-        => WithClipboardBytes(text is null ? null : Encoding.UTF8.GetBytes(text), confirmReplace);
+    private static DocumentTabViewModel WithClipboard(string? text)
+        => WithClipboardBytes(text is null ? null : Encoding.UTF8.GetBytes(text));
 
-    private static DocumentTabViewModel WithClipboardBytes(byte[]? bytes,
-        Func<string, Task<bool>>? confirmReplace = null)
-        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), confirmReplace ?? (_ => Task.FromResult(true)),
+    private static DocumentTabViewModel WithClipboardBytes(byte[]? bytes)
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => Task.FromResult(bytes));
 
     [Fact]
@@ -50,7 +48,7 @@ public class ClipboardPasteTests
     public async Task PastedContentIsDetectedByItsBytes(string text, FileTypeDetector.FileKind expected)
     {
         FileTypeDetector.FileKind? detected = null;
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(text)),
             documentLoader: (kind, origin, _) =>
             {
@@ -89,7 +87,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task NoClipboardReaderMeansPasteIsUnavailableRatherThanAnError()
     {
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog());
 
         Assert.False(vm.CanPaste);
         await vm.PasteAsync();
@@ -99,7 +97,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task AClipboardThatThrowsIsReportedRatherThanPropagated()
     {
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => throw new InvalidOperationException("no clipboard today"));
 
         await vm.PasteAsync();
@@ -130,7 +128,7 @@ public class ClipboardPasteTests
     {
         byte[] utf8 = Encoding.UTF8.GetBytes("{\"name\":\"caf\u00e9 na\u00efve \ud83d\ude80\"}");
         IByteOrigin? captured = null;
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => Task.FromResult<byte[]?>(utf8),
             documentLoader: (_, origin, _) =>
             {
@@ -151,34 +149,6 @@ public class ClipboardPasteTests
         finally
         {
             source.Release();
-        }
-    }
-
-    [Fact]
-    public async Task ReplacingAnOpenDocumentAsksFirst_AndDeclineKeepsIt()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"paste-{Guid.NewGuid():N}.json");
-        File.WriteAllText(path, "{\"fromFile\":true}");
-        try
-        {
-            int asked = 0;
-            var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
-                _ => { asked++; return Task.FromResult(false); },
-                readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes("{\"fromClipboard\":true}")),
-                documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new PasteDocument(origin)));
-
-            await vm.OpenPathAsync(path);
-            var opened = vm.CurrentDocument;
-
-            await vm.PasteAsync();
-
-            Assert.Equal(1, asked);
-            Assert.Same(opened, vm.CurrentDocument);
-            Assert.Equal(Path.GetFullPath(path), vm.CurrentDocument!.Origin!.FilePathOf());
-        }
-        finally
-        {
-            File.Delete(path);
         }
     }
 

@@ -12,6 +12,7 @@ using Argonaut.Shell.Files;
 using Argonaut.Shell.Sources;
 using Argonaut.Shell.Tabs;
 using Argonaut.Ui.Documents;
+using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Documents.Numbering;
 using Argonaut.Ui.Launching;
 using Argonaut.Ui.Progress;
@@ -44,7 +45,7 @@ internal sealed class SharedTabState
 /// <c>shared</c> state.</summary>
 internal static class TestTabs
 {
-    public static DocumentTabViewModel Create(ISettingsStore settings, JsonSchemaCatalog schemaCatalog, Func<string, Task<bool>> confirmReplace,
+    public static DocumentTabViewModel Create(ISettingsStore settings, JsonSchemaCatalog schemaCatalog,
         Func<Task<byte[]?>>? readClipboardBytes = null, DocumentTabViewModel.DocumentLoader? documentLoader = null,
         Func<IByteOrigin, Task<string?>>? pickSaveDestination = null,
         Func<string, Task<UnsavedChangesChoice>>? askAboutUnsavedChanges = null,
@@ -62,11 +63,12 @@ internal static class TestTabs
         ResponseStore? responseStore = null,
         Func<string, Task<string?>>? pickCopyDestination = null,
         DecodedFileStore? decodedFiles = null,
+        Action<OpenDocumentRequest>? openInNewTab = null,
         SharedTabState? shared = null)
     {
         shared ??= new SharedTabState(settings, responseStore, fileAccess, launcher, pickCopyDestination, settingsSealer, log);
         var views = documentLoader is null ? new DocumentViewCatalog(settings, schemaCatalog, shared.LineNumbers, launcher: launcher) : null;
-        return new DocumentTabViewModel(settings, shared.SavedSources, shared.LineNumbers, shared.Tabs, confirmReplace, views,
+        return new DocumentTabViewModel(settings, shared.SavedSources, shared.LineNumbers, shared.Tabs, views,
             readClipboardBytes: readClipboardBytes,
             documentLoader: documentLoader,
             pickSaveDestination: pickSaveDestination,
@@ -79,6 +81,7 @@ internal static class TestTabs
             responseDownloader: responseDownloader,
             askAboutRequest: askAboutRequest,
             hostedDocumentLoader: hostedDocumentLoader,
-            decodedFiles: decodedFiles);
+            decodedFiles: decodedFiles,
+            openInNewTab: openInNewTab);
     }
 }

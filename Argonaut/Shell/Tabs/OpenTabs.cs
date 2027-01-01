@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using Argonaut.Engine.Http;
 using Argonaut.Shell.Sources;
@@ -13,9 +14,12 @@ namespace Argonaut.Shell.Tabs;
 /// </summary>
 public sealed class OpenTabs : IOpenResponses
 {
-    private readonly List<DocumentTabViewModel> tabs = [];
+    private readonly ObservableCollection<DocumentTabViewModel> tabs = [];
 
-    public IReadOnlyList<DocumentTabViewModel> All => tabs;
+    public OpenTabs() => All = new ReadOnlyObservableCollection<DocumentTabViewModel>(tabs);
+
+    /// <summary>The tabs in the order they were opened, which is the order the strip shows.</summary>
+    public ReadOnlyObservableCollection<DocumentTabViewModel> All { get; }
 
     public IEnumerable<HttpResponseOrigin> OpenResponses
         => tabs.Select(static tab => tab.OpenResponse).OfType<HttpResponseOrigin>();

@@ -1,10 +1,11 @@
 # Command line
 
 ```
-Argonaut [FILE [FILE2]] [--lines RANGE | --bytes RANGE | --lines --filter FILE | --bytes --filter FILE] [--view VIEW]
+Argonaut [FILE ...] [--lines RANGE | --bytes RANGE | --lines --filter FILE | --bytes --filter FILE] [--view VIEW]
 ```
 
-Give one file to open it, or two to [compare them](../features/diff.md) when both are JSON.
+Give one or more files to open each in a tab. Two files that are both JSON open as a
+[comparison](../features/diff.md) instead.
 `--help` (or `-h`, and `/?` on Windows) prints this reference; the About box has it too, under
 **Command-line options**.
 

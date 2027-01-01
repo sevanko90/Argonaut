@@ -96,7 +96,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     private readonly JsonViewSettings jsonViewSettings;
     private readonly IConfigLocationSource? configLocations;
     private readonly ISelectionFilterFiles filterFiles;
-    private readonly Func<string, Task<bool>> confirmReplace;
     private readonly Func<Task<byte[]?>>? readClipboardBytes;
     private readonly DocumentLoader documentLoader;
     private readonly FindController findController;
@@ -114,6 +113,13 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     // True from the moment a save starts until it has finished, failed or been abandoned. Every
     // path that would change the document on screen, or read its file, waits it out: the save
     // is about to unmap that file and swap it.
+    private string findTerm = string.Empty;
+    private FindStatus? findStatus;
+    private bool isActive;
+    private readonly Action<OpenDocumentRequest>? openInNewTab;
+
+    // The open file as it was when it was last read or saved, to tell whether it has changed since.
+    private FileState? openedFileState;
     private bool isSaving;
 
     // The file a save is about to replace, while it runs; null when it has none to replace.
@@ -177,22 +183,12 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     // knows whether it is closing a published document or abandoning one still loading.
     private long publishedRequest = -1;
 
-    /// <summary>Raised when the find bar's status text should change (null clears it).</summary>
-    public event Action<FindStatus?>? FindStatusChanged;
-
-    /// <summary>Raised when the find bar should clear its term/status (file open, switch, or close).</summary>
-    public event Action? FindBarResetRequested;
-
     /// <param name="settings">The app's settings, for the views' own blocks.</param>
     /// <param name="savedSources">What was opened before and what requests keep - every tab's.</param>
     /// <param name="lineNumbers">How excerpts are numbered - every tab's.</param>
     /// <param name="openTabs">The window's tabs, which this one joins until it is disposed.</param>
     /// <param name="views">Builds the documents. Every tab's, since it holds what the views remember
     /// between documents. Required unless <paramref name="documentLoader"/> replaces it.</param>
-    /// <param name="confirmReplace">
-    /// Shows the "replace the loaded file?" confirmation and resolves to the user's choice.
-    /// Injected so the lifecycle stays view-agnostic and unit-testable.
-    /// </param>
     /// <param name="documentLoader">
     /// Overrides how documents are built (defaults to the real memory-mapped view models);
     /// tests inject fakes to exercise the lifecycle without real files or indexing.
@@ -215,8 +211,10 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// one.</param>
     /// <param name="configLocations">Where configuration files live on this machine, offered as
     /// places to browse from. Without one there are none to offer.</param>
+    /// <param name="openInNewTab">Opens a document that came out of this one - a decoded value -
+    /// beside it. Without one it replaces this one.</param>
     public DocumentTabViewModel(ISettingsStore settings, SavedSourceLibrary savedSources, LineNumberingPreference lineNumbers, OpenTabs openTabs,
-        Func<string, Task<bool>> confirmReplace, DocumentViewCatalog? views = null,
+        DocumentViewCatalog? views = null,
         Func<Task<byte[]?>>? readClipboardBytes = null, DocumentLoader? documentLoader = null,
         Func<IByteOrigin, Task<string?>>? pickSaveDestination = null,
         Func<string, Task<UnsavedChangesChoice>>? askAboutUnsavedChanges = null,
@@ -230,8 +228,10 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         ResponseDownloader? responseDownloader = null,
         Func<RequestSaveQuestion, Task<RequestSaveChoice>>? askAboutRequest = null,
         Func<FileTypeDetector.FileKind, IByteOrigin, Task<IDocumentViewModel>>? hostedDocumentLoader = null,
-        DecodedFileStore? decodedFiles = null)
+        DecodedFileStore? decodedFiles = null,
+        Action<OpenDocumentRequest>? openInNewTab = null)
     {
+        this.openInNewTab = openInNewTab;
         this.decodedFiles = decodedFiles;
         this.savedSources = savedSources;
         this.lineNumbers = lineNumbers;
@@ -243,7 +243,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         this.jsonViewSettings = settings.Get<JsonViewSettings>();
         this.configLocations = configLocations;
         this.filterFiles = filterFiles ?? new SelectionFilterFiles();
-        this.confirmReplace = confirmReplace;
         this.readClipboardBytes = readClipboardBytes;
         this.documentLoader = documentLoader ?? (views is null
             ? throw new ArgumentNullException(nameof(views))
@@ -257,7 +256,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         this.log = log ?? NullDiagnosticLog.Instance;
 
         findController = new FindController(
-            status => FindStatusChanged?.Invoke(status),
+            status => FindStatus = status,
             () => currentFilePath is null ? null : this.progressBoard.Begin($"Searching {FileName}", StopFind));
 
         lineNumbers.PropertyChanged += OnLineNumberingChanged;
@@ -300,8 +299,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
     /// <summary>
     /// Records that <paramref name="input"/> is about to be read, so that no other tab starts
-    /// replacing its file - or, with a toast, refuses because one already is. Paired with removing
-    /// it from <see cref="opening"/>. Checked here, and not only when the open was asked for, since
+    /// replacing its file - or, with a toast, refuses because one already is. Paired with
+    /// <see cref="FinishOpening"/>. Checked here, and not only when the open was asked for, since
     /// a question to the user may have been answered in between.
     /// </summary>
     private bool TryStartOpening(IByteOrigin input)
@@ -310,11 +309,99 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return false;
 
         this.opening.Add(input);
+        NotifyLabelChanged();
         return true;
+    }
+
+    private void FinishOpening(IByteOrigin input)
+    {
+        this.opening.Remove(input);
+        NotifyLabelChanged();
     }
 
     /// <summary>Whether a save here is replacing the file at <paramref name="path"/> now.</summary>
     internal bool IsSavingTo(string path) => this.savingTo is { } file && OpenTabs.IsSamePath(file, path);
+
+    /// <summary>Whether this tab is the one on show. Set by the window.</summary>
+    public bool IsActive
+    {
+        get => isActive;
+        internal set => SetField(ref isActive, value);
+    }
+
+    /// <summary>Nothing is open here or being opened, so the next open can have this tab.</summary>
+    public bool IsUnused => IsEmptyStateVisible && this.opening.Count == 0;
+
+    /// <summary>What the tab strip calls this tab: what is open, or what is being opened.</summary>
+    public string Label => HasInput ? InputTitle : this.opening.Count > 0 ? this.opening[^1].DisplayName : "New tab";
+
+    /// <summary>Where it is, for telling apart two files of the same name.</summary>
+    public string LabelToolTip => HasInput && !string.IsNullOrEmpty(FilePath) ? FilePath : Label;
+
+    /// <summary>The icon beside <see cref="Label"/>, by its resource key: what kind of document it
+    /// is.</summary>
+    public string IconKey => currentDocument switch
+    {
+        _ when IsRequestPaneVisible => "Icon.Request",
+        JsonDiffViewModel => "Icon.Compare",
+        JsonArrayTableViewModel => "Icon.Table",
+        _ => currentKind switch
+        {
+            FileTypeDetector.FileKind.Json or FileTypeDetector.FileKind.Ndjson => "Icon.Json",
+            FileTypeDetector.FileKind.Xml => "Icon.Xml",
+            FileTypeDetector.FileKind.Csv or FileTypeDetector.FileKind.Tsv => "Icon.Table",
+            FileTypeDetector.FileKind.Hex => "Icon.Binary",
+            FileTypeDetector.FileKind.Image => "Icon.Image",
+            _ => "Icon.FullText",
+        },
+    };
+
+    /// <summary>Whether closing this tab would ask about something first: an edited document or an
+    /// edited request.</summary>
+    public bool HasUnsavedWork => HasUnsavedChanges || HasUnsavedRequest;
+
+    private void NotifyLabelChanged()
+    {
+        OnPropertyChanged(nameof(Label));
+        OnPropertyChanged(nameof(LabelToolTip));
+        OnPropertyChanged(nameof(IconKey));
+        OnPropertyChanged(nameof(HasUnsavedWork));
+    }
+
+    /// <summary>Whether the file at <paramref name="path"/> is what this tab shows or is opening -
+    /// the whole file, not a part of it or a comparison with it.</summary>
+    internal bool IsShowing(string path)
+    {
+        return this.opening.Any(Is) || (this.ownedOrigins.Count == 1 && Is(this.ownedOrigins[0]))
+            || (this.escapedInput is { } pair && Is(pair.Original));
+
+        bool Is(IByteOrigin input) => input.Locator is FileLocator file && OpenTabs.IsSamePath(file.Path, path);
+    }
+
+    /// <summary>Whether this tab's request is saved request <paramref name="entryId"/>.</summary>
+    internal bool IsShowingRequest(string entryId) => requestEditor?.SavedEntryId == entryId;
+
+    /// <summary>Whether the open file at <paramref name="path"/> was written by something else since
+    /// it was read, and can be read again without losing anything.</summary>
+    internal bool ShouldReload(string path)
+        => !HasUnsavedChanges && !isSaving && this.opening.Count == 0 && this.openedFileState is { } opened && FileState.Of(path) is { } now && now != opened;
+
+    /// <summary>What a file's folder entry says of its content, cheap enough to ask each time.</summary>
+    private readonly record struct FileState(long Length, DateTime LastWritten)
+    {
+        public static FileState? Of(string path)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                return file.Exists ? new FileState(file.Length, file.LastWriteTimeUtc) : null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+    }
 
     /// <summary>What was opened before, and what saved requests keep - shared by every tab.</summary>
     public SavedSourceLibrary SavedSources => this.savedSources;
@@ -492,6 +579,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             {
                 OnPropertyChanged(nameof(HeaderTitle));
                 OnPropertyChanged(nameof(InputTitle));
+                OnPropertyChanged(nameof(Label));
             }
         }
     }
@@ -535,6 +623,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             OnPropertyChanged(nameof(IsEmptyStateVisible));
             OnPropertyChanged(nameof(IsAwaitingResponse));
             OnPropertyChanged(nameof(IsShowingRequestFailure));
+            NotifyLabelChanged();
         }
     }
 
@@ -569,9 +658,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
     /// <summary>Full path of the current file, shown as the toolbar file-name tooltip.</summary>
     public string? FilePath => currentFilePath;
-
-    /// <summary>All views the user can force onto the current file, for the status-bar switcher.</summary>
-    public IReadOnlyList<DocumentViewOption> AvailableViews => DocumentViewCatalog.Options;
 
     /// <summary>
     /// The switcher's selection: reflects the current document's kind, and forces a view
@@ -634,7 +720,12 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     void IDocumentNavigation.OpenArrayTable(ArrayTableRequest request) => _ = OpenArrayTableAsync(request);
 
     void IDocumentNavigation.OpenDocument(OpenDocumentRequest request)
-        => _ = OpenBytesAsync(request.Bytes, request.DisplayName, request.Description);
+    {
+        if (this.openInNewTab is { } open)
+            open(request);
+        else
+            _ = OpenBytesAsync(request.Bytes, request.DisplayName, request.Description);
+    }
 
     /// <summary>
     /// Switches to the raw viewer (if not already showing it) and jumps to
@@ -675,7 +766,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// <summary>
     /// Diffs the currently open file (left) against <paramref name="rightPath"/> (right) via
     /// <see cref="OpenDiffAsync"/>. Entered explicitly through the "Compare with…" menu, so
-    /// unlike <see cref="OpenPathsAsync"/> it trusts the user's pick instead of running
+    /// unlike <see cref="TryCompareAsync"/> it trusts the user's pick instead of running
     /// <see cref="FileTypeDetector"/> on it - requires a document already open to serve as
     /// the left side.
     /// </summary>
@@ -701,7 +792,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// for it, and picking any view there re-indexes the left file as that kind through the
     /// normal switch path, disposing the diff on the way out. Not added to saved sources in v1
     /// (a diff is not a reopenable path). Shared core behind <see cref="CompareWithAsync"/>
-    /// (which requires a document already open) and <see cref="OpenPathsAsync"/> (the
+    /// (which requires a document already open) and <see cref="TryCompareAsync"/> (the
     /// command-line startup path, which has none yet).
     /// </summary>
     public async Task OpenDiffAsync(IByteOrigin leftOrigin, IByteOrigin rightOrigin)
@@ -724,7 +815,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // scan still running over the outgoing document holds nothing that document needs back.
         // The outgoing load's reporter must go quiet first either way.
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
         loadProgress?.Finish();
         StatusText = $"Comparing {leftPath} with {rightPath}…";
 
@@ -745,8 +836,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
         finally
         {
-            this.opening.Remove(leftOrigin);
-            this.opening.Remove(rightOrigin);
+            FinishOpening(leftOrigin);
+            FinishOpening(rightOrigin);
         }
 
         if (!openRequest.IsCurrent(requestId))
@@ -782,7 +873,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // UI hygiene before the swap, exactly as OpenDiffAsync does it - see the remark there
         // for why this is not what makes the swap safe.
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
         loadProgress?.Finish();
         string sourceName = request.Origin.LocationText();
         StatusText = $"Opening {request.ArrayPath} as a table…";
@@ -834,83 +925,62 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     }
 
     /// <summary>
-    /// Command-line startup entry point (see <see cref="App"/>): opens <paramref name="first"/>
-    /// normally, unless <paramref name="second"/> is also given and both paths detect as
-    /// <see cref="FileTypeDetector.FileKind.Json"/> - in which case they're diffed directly via
-    /// <see cref="OpenDiffAsync"/> instead of either being opened singly. Detection here is what
-    /// lets two JSON paths enter diff mode with no explicit user action; contrast
-    /// <see cref="CompareWithAsync"/>, which trusts an already-open document plus an explicit
-    /// "Compare with…" pick rather than detecting. When the pair doesn't both classify as JSON
-    /// (or <paramref name="second"/> doesn't exist), <paramref name="second"/> is dropped and
-    /// <paramref name="first"/> opens alone, with a toast explaining why. Only this command-line
-    /// path detects a second file automatically - drag-drop, "Compare with…", and macOS's
-    /// Open-With activation are untouched and keep their existing single-file/explicit-diff
-    /// behaviour.
+    /// Compares two files if both detect as JSON, with the first on the left. Detection is what lets
+    /// two paths on the command line open as a comparison with nothing else said, unlike
+    /// <see cref="CompareWithAsync"/>, which trusts an explicit pick.
     /// </summary>
-    public async Task OpenPathsAsync(string? first, string? second)
+    /// <returns>False, with nothing opened, when they are not two JSON files.</returns>
+    public async Task<bool> TryCompareAsync(string left, string right)
     {
-        if (string.IsNullOrWhiteSpace(second))
-        {
-            await OpenPathAsync(first);
-            return;
-        }
+        var normalizedLeft = Path.GetFullPath(left);
+        var normalizedRight = Path.GetFullPath(right);
+        if (!File.Exists(normalizedLeft) || !File.Exists(normalizedRight))
+            return false;
 
-        var normalizedFirst = string.IsNullOrWhiteSpace(first) ? null : Path.GetFullPath(first);
-        var normalizedSecond = Path.GetFullPath(second);
-
+        var leftOrigin = new FileByteOrigin(normalizedLeft);
+        var rightOrigin = new FileByteOrigin(normalizedRight);
         bool bothJson = false;
-        IByteOrigin? firstOrigin = null;
-        IByteOrigin? secondOrigin = null;
-        if (normalizedFirst is not null && File.Exists(normalizedFirst) && File.Exists(normalizedSecond))
+        try
         {
-            try
-            {
-                firstOrigin = new FileByteOrigin(normalizedFirst);
-                secondOrigin = new FileByteOrigin(normalizedSecond);
-                bothJson = FileTypeDetector.DetectFileType(firstOrigin) == FileTypeDetector.FileKind.Json
-                    && FileTypeDetector.DetectFileType(secondOrigin) == FileTypeDetector.FileKind.Json;
-            }
-            catch (Exception ex)
-            {
-                this.log.Write($"OpenPaths: DetectFileType threw: {ex}");
-            }
+            bothJson = FileTypeDetector.DetectFileType(leftOrigin) == FileTypeDetector.FileKind.Json
+                && FileTypeDetector.DetectFileType(rightOrigin) == FileTypeDetector.FileKind.Json;
+        }
+        catch (Exception ex)
+        {
+            this.log.Write($"TryCompare: DetectFileType threw: {ex}");
         }
 
-        if (bothJson)
+        if (!bothJson)
         {
-            await OpenDiffAsync(firstOrigin!, secondOrigin!);
-            return;
+            leftOrigin.Dispose();
+            rightOrigin.Dispose();
+            return false;
         }
 
-        firstOrigin?.Dispose();
-        secondOrigin?.Dispose();
-
-        await OpenPathAsync(first);
-        if (currentFilePath is not null)
-            ToastService.Show("Second file ignored — both files must be JSON to open as a diff.");
+        await OpenDiffAsync(leftOrigin, rightOrigin);
+        return true;
     }
 
     /// <summary>
-    /// What the command line asked to open (see <see cref="App"/>): one file or a pair to compare
-    /// (<see cref="OpenPathsAsync"/>), optionally in a forced view, a run of one file's lines
-    /// as an excerpt (<see cref="OpenExcerptAsync"/>), or the lines a filter file lists
-    /// (<see cref="OpenSelectionAsync"/>).
+    /// Opens the one file a command line with options names: the lines a filter file lists
+    /// (<see cref="OpenSelectionAsync"/>), a run of its lines or bytes as an excerpt
+    /// (<see cref="OpenExcerptAsync"/>, <see cref="OpenByteExcerptAsync"/>), or all of it in the view
+    /// asked for.
     /// </summary>
     public async Task OpenStartupAsync(StartupArguments startup)
     {
-        string? first = startup.Paths.Count > 0 ? startup.Paths[0] : null;
-        string? second = startup.Paths.Count > 1 ? startup.Paths[1] : null;
+        if (startup.Paths.Count == 0)
+            return;
 
-        if (startup.FilterPath is { } filterPath && startup.FilterUnit is { } unit && first is not null)
-            await OpenSelectionAsync(first, filterPath, unit, startup.View);
-        else if (startup.Lines is { } lines && first is not null)
-            await OpenExcerptAsync(first, lines, startup.View);
-        else if (startup.Bytes is { } bytes && first is not null)
-            await OpenByteExcerptAsync(first, bytes, startup.View);
-        else if (startup.View is { } view && second is null)
-            await OpenPathAsync(first, view);
+        string path = startup.Paths[0];
+        if (startup.FilterPath is { } filterPath && startup.FilterUnit is { } unit)
+            await OpenSelectionAsync(path, filterPath, unit, startup.View);
+        else if (startup.Lines is { } lines)
+            await OpenExcerptAsync(path, lines, startup.View);
+        else if (startup.Bytes is { } bytes)
+            await OpenByteExcerptAsync(path, bytes, startup.View);
         else
-            await OpenPathsAsync(first, second);
+            await OpenPathAsync(path, startup.View);
     }
 
     /// <summary>
@@ -979,7 +1049,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
         finally
         {
-            this.opening.Remove(whole);
+            FinishOpening(whole);
             progress.Finish();
             if (locatingLines == stopping)
                 locatingLines = null;
@@ -1128,7 +1198,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
         finally
         {
-            this.opening.Remove(whole);
+            FinishOpening(whole);
             progress.Finish();
             if (locatingLines == stopping)
                 locatingLines = null;
@@ -1462,12 +1532,12 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// Opens a saved source again from where its locator says it is. A file that is no longer
     /// there is not opened (see <see cref="SavedSourceLibrary.OpenFile"/>).
     /// </summary>
-    public void OpenSavedSource(string id)
+    public async Task OpenSavedSourceAsync(string id)
     {
         if (savedSources.Find(id) is { Locator: HttpLocator http })
-            _ = ReopenRequestAsync(http.Request, id);
+            await ReopenRequestAsync(http.Request, id);
         else if (savedSources.OpenFile(id) is { } grant)
-            _ = OpenPathAsync(grant.Path, grant: grant);
+            await OpenPathAsync(grant.Path, grant: grant);
     }
 
     /// <summary>A saved request: the pane filled in, with the response kept from last time if there
@@ -1541,20 +1611,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         if (RefusedWhileSaving() || RefusedWhileSavedElsewhere(normalizedPath))
             return false;
 
-        if (HasUnsavedChanges || HasUnsavedRequest)
-        {
-            // Asked instead of the replace confirmation, not as well as it: this question already
-            // says the document is going, and offers the one thing worth doing about it.
-            if (!await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
-                return false;
-        }
-        else if (currentFilePath is not null && !string.Equals(currentFilePath, normalizedPath, StringComparison.OrdinalIgnoreCase))
-        {
-            var confirmed = await confirmReplace(
-                $"Replace the currently loaded file with \"{Path.GetFileName(normalizedPath)}\"?");
-            if (!confirmed)
-                return false;
-        }
+        if (!await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
+            return false;
 
         // From here the origin owns the grant: OpenOriginAsync disposes an origin it does not keep.
         bool underGrant = grant is not null && string.Equals(grant.Path, normalizedPath, StringComparison.Ordinal);
@@ -1616,7 +1674,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
     /// <summary>
     /// Opens bytes that are not a file as the document - a paste, or a value a hint decoded - once
-    /// whatever is open now has been let go of: unsaved changes resolved, or the replace confirmed.
+    /// whatever is open now has been let go of: unsaved changes resolved.
     /// </summary>
     /// <param name="description">What is being opened, for the questions asked first ("the
     /// clipboard contents").</param>
@@ -1629,17 +1687,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         if (RefusedWhileSaving())
             return;
 
-        if (HasUnsavedChanges || HasUnsavedRequest)
-        {
-            if (!await ResolveUnsavedChangesAsync($"opening {description}"))
-                return;
-        }
-        else if (IsFileOpen)
-        {
-            var confirmed = await confirmReplace($"Replace the currently loaded file with {description}?");
-            if (!confirmed)
-                return;
-        }
+        if (!await ResolveUnsavedChangesAsync($"opening {description}"))
+            return;
 
         await OpenOriginAsync(new MemoryByteOrigin(bytes, displayName, startsEditable), addToRecents: false, view);
     }
@@ -1665,13 +1714,14 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return;
         }
 
+        this.openedFileState = origin.Locator is FileLocator { Path: var file } ? FileState.Of(file) : null;
         try
         {
             await OpenOriginCoreAsync(origin, addToRecents, view, fromRequest);
         }
         finally
         {
-            this.opening.Remove(origin);
+            FinishOpening(origin);
         }
     }
 
@@ -1739,7 +1789,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // document's own source scope is what actually stops a live search before the content
         // swap releases it.
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
         StatusText = $"Indexing {name}…";
 
         this.incomingEscaped = escaped;
@@ -1889,7 +1939,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         var kind = unescaped ? pair.UnescapedKind : FileTypeDetector.FileKind.Unidentified;
         var requestId = BeginOpenRequest();
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
         StatusText = $"Indexing {target.LocationText()}…";
 
         this.incomingEscaped = pair;
@@ -1939,7 +1989,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // UI hygiene and defence in depth (see the remark in OpenDiffAsync) - the outgoing
         // document's own mapping scope is what actually stops a live search before the swap.
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
         StatusText = $"Indexing {path}…";
 
         var location = reveal ?? (HasUnsavedChanges ? null : (CurrentDocument as IByteRangeNavigable)?.SelectedByteRange);
@@ -2209,6 +2259,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         OnPropertyChanged(nameof(IsShowingUnescaped));
         OnPropertyChanged(nameof(EscapedToggleLabel));
         OnPropertyChanged(nameof(EscapedToggleToolTip));
+        NotifyLabelChanged();
     }
 
     private void SetCurrentDocument(IDocumentViewModel? document, string? path, FileTypeDetector.FileKind kind = FileTypeDetector.FileKind.Unknown)
@@ -2255,6 +2306,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         OnPropertyChanged(nameof(IsShowingRequestFailure));
         OnPropertyChanged(nameof(FilePath));
         OnPropertyChanged(nameof(CanCompare));
+        NotifyLabelChanged();
         NotifyFailurePropertiesChanged();
         NotifySavePropertiesChanged();
         RefreshLineEndingLabel();
@@ -2299,11 +2351,13 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
     public async Task CloseFileAsync()
     {
-        if (RefusedWhileSaving() || !await ResolveUnsavedChangesAsync("closing it"))
-            return;
-
-        CloseCurrentDocument();
+        if (await MayCloseAsync())
+            CloseCurrentDocument();
     }
+
+    /// <summary>Settles unsaved changes before closing. False when the user cancels or a save is
+    /// running.</summary>
+    internal async Task<bool> MayCloseAsync() => !RefusedWhileSaving() && await ResolveUnsavedChangesAsync("closing it");
 
     /// <summary>Closes the document with no questions asked - the tail of
     /// <see cref="CloseFileAsync"/>, and what a save that lost its document falls back to.</summary>
@@ -2318,7 +2372,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // document's own mapping scope is what actually stops a live search before the swap,
         // including via the view's own detach handler, which this await does not drive.
         DetachFind();
-        FindBarResetRequested?.Invoke();
+        ResetFind();
 
         SetCurrentDocument(null, null);
         AdoptOrigins();
@@ -2358,6 +2412,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             // The header names the request while it is all that is open.
             if (e.PropertyName is nameof(RequestEditorViewModel.UrlText) or nameof(RequestEditorViewModel.Method))
                 OnPropertyChanged(nameof(InputTitle));
+            NotifyLabelChanged();
         };
         RequestEditor = editor;
         if (request is not null)
@@ -2530,6 +2585,13 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// writing an unedited document to a new file is a copy, and a reasonable thing to want.</summary>
     public bool CanSaveAs => !isSaving && currentDocument is ISaveableDocument { CanSave: true };
 
+    /// <summary>What the save button does now: see <see cref="SaveOrSaveAsAsync"/>.</summary>
+    public string SaveToolTip => CanSave ? "Save changes (Ctrl+S / Cmd+S)" : "Save As… (Ctrl+Shift+S / Cmd+Shift+S)";
+
+    /// <summary>The save button: saves the changes, or, when there are none, asks where to save a
+    /// copy. Ctrl/Cmd+S is not this - pressed out of habit, it must not open a dialog.</summary>
+    public Task<bool> SaveOrSaveAsAsync() => CanSave ? SaveAsync() : SaveAsAsync();
+
     /// <summary>
     /// Saves the current document over its file, or asks where to put it when it has none (a
     /// paste). True when the document was saved, or had nothing to save; false when the user
@@ -2650,6 +2712,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
                 if (!ReferenceEquals(destination, current))
                     AdoptSavedAs(destination);
 
+                this.openedFileState = destination.Locator is FileLocator { Path: var file } ? FileState.Of(file) : null;
                 if (destination.Locator is { } savedTo)
                 {
                     savedSources.Touch(savedTo);
@@ -2816,6 +2879,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         OnPropertyChanged(nameof(HasUnsavedChanges));
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(CanSaveAs));
+        OnPropertyChanged(nameof(SaveToolTip));
+        OnPropertyChanged(nameof(HasUnsavedWork));
     }
 
     // ── Find ────────────────────────────────────────────────────────────────────────────
@@ -2824,6 +2889,27 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         isSaving ? Task.CompletedTask : findController.FindAsync(term, direction);
 
     public void StopFind() => findController.StopSearch();
+
+    /// <summary>What is typed in the find bar. Kept here, as the bar is shared by every tab.</summary>
+    public string FindTerm
+    {
+        get => findTerm;
+        set => SetField(ref findTerm, value);
+    }
+
+    /// <summary>What the find bar says about the search; null says nothing.</summary>
+    public FindStatus? FindStatus
+    {
+        get => findStatus;
+        private set => SetField(ref findStatus, value);
+    }
+
+    /// <summary>Empties the find bar: another document is on show, or none.</summary>
+    private void ResetFind()
+    {
+        FindTerm = string.Empty;
+        FindStatus = null;
+    }
 
     private void DetachFind() => findController.Detach();
 }

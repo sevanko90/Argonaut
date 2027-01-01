@@ -8,6 +8,7 @@ using Argonaut.Engine.Progress;
 using Argonaut.Engine.Saving;
 using Argonaut.Engine.Settings;
 using Argonaut.Shell.CommandLine;
+using Argonaut.Shell.Dialogs;
 using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Engine.Http;
 using Argonaut.Tests.Support;
@@ -49,9 +50,10 @@ public sealed class SharedTabStateTests : IDisposable
         return path;
     }
 
-    private DocumentTabViewModel Tab(Func<IByteOrigin, Task<IDocumentViewModel>>? load = null, Func<string, Task<bool>>? confirmReplace = null,
+    private DocumentTabViewModel Tab(Func<IByteOrigin, Task<IDocumentViewModel>>? load = null, Func<string, Task<UnsavedChangesChoice>>? ask = null,
         string? saveAs = null)
-        => TestTabs.Create(shared.Settings, TestSchemas.Catalog(), confirmReplace ?? (_ => Task.FromResult(true)),
+        => TestTabs.Create(shared.Settings, TestSchemas.Catalog(),
+            askAboutUnsavedChanges: ask,
             documentLoader: (_, origin, _) => load?.Invoke(origin) ?? Task.FromResult<IDocumentViewModel>(new EditedDocument(origin)),
             pickSaveDestination: _ => Task.FromResult(saveAs),
             reportFailure: message =>
@@ -162,26 +164,26 @@ public sealed class SharedTabStateTests : IDisposable
         Assert.True(opening.IsFileOpen);
     }
 
-    /// <summary>The save starts while the other tab is still asking whether to replace what it has
-    /// open, so a check made only when the open was asked for would miss it.</summary>
+    /// <summary>The save starts while the other tab is still asking about unsaved changes, so a check made only when the open was asked for would miss it.</summary>
     [Fact]
-    public async Task AFileWhoseSaveStartedDuringTheReplaceQuestion_IsNotOpened()
+    public async Task AFileWhoseSaveStartedDuringAQuestion_IsNotOpened()
     {
         string path = WriteFile();
         string other = WriteFile("other.txt");
-        var answer = new TaskCompletionSource<bool>();
+        var answer = new TaskCompletionSource<UnsavedChangesChoice>();
         var saving = Tab();
-        var opening = Tab(confirmReplace: _ => answer.Task);
+        var opening = Tab(ask: _ => answer.Task);
         await saving.OpenPathAsync(path);
         await opening.OpenPathAsync(other);
         var shown = opening.CurrentDocument;
+        ((EditedDocument)shown!).HasUnsavedChanges = true;
         var document = (EditedDocument)saving.CurrentDocument!;
         document.HasUnsavedChanges = true;
         document.SaveHeld = new TaskCompletionSource();
 
         var open = opening.OpenPathAsync(path);
         var save = saving.SaveAsync();
-        answer.SetResult(true);
+        answer.SetResult(UnsavedChangesChoice.Discard);
         await open;
 
         Assert.Same(shown, opening.CurrentDocument);

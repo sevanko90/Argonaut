@@ -17,11 +17,19 @@ public partial class FindBar : UserControl
     /// <summary>Raised by the clear button; asks the owner to stop the active search and reset.</summary>
     public event Action? ResetRequested;
 
+    /// <summary>Raised as the term is typed or cleared.</summary>
+    public event Action<string>? TermChanged;
+
     public FindBar()
     {
         InitializeComponent();
 
         TermBox.KeyDown += OnTermBoxKeyDown;
+        TermBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBox.TextProperty)
+                TermChanged?.Invoke(TermBox.Text ?? string.Empty);
+        };
         PreviousButton.Click += (_, _) => RequestFind(-1);
         NextButton.Click += (_, _) => RequestFind(1);
         CloseButton.Click += (_, _) => ResetRequested?.Invoke();
@@ -34,16 +42,13 @@ public partial class FindBar : UserControl
         TermBox.SelectAll();
     }
 
-    /// <summary>Clears the term/status, e.g. after Escape, the clear button, or a file close/switch.</summary>
-    public void Reset()
+    /// <summary>Shows <paramref name="term"/>, and the short form of <paramref name="status"/> in
+    /// the field with the full wording as its tooltip.</summary>
+    public void Show(string term, FindStatus? status)
     {
-        TermBox.Text = string.Empty;
-        SetStatus(null);
-    }
+        if (TermBox.Text != term && !(term.Length == 0 && string.IsNullOrEmpty(TermBox.Text)))
+            TermBox.Text = term;
 
-    /// <summary>Shows the short status in the field, and the full wording as its tooltip.</summary>
-    public void SetStatus(FindStatus? status)
-    {
         StatusLabel.Text = status?.Label ?? string.Empty;
         ToolTip.SetTip(StatusLabel, status?.Description);
     }

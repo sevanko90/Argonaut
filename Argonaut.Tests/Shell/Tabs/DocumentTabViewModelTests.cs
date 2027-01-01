@@ -122,7 +122,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
     private static DocumentTabViewModel CreateViewModel(DocumentTabViewModel.DocumentLoader loader, ISettingsStore? settings = null,
         ILineEndingDetector? lineEndings = null)
-        => TestTabs.Create(settings ?? SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: loader,
+        => TestTabs.Create(settings ?? SettingsStore.InMemory(), TestSchemas.Catalog(), documentLoader: loader,
             lineEndings: lineEndings);
 
     /// <summary>The shell logs through the log it is given - here, that a path that does not
@@ -131,7 +131,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     public async Task OpenPath_MissingFile_IsLoggedToTheGivenLog()
     {
         var log = new RecordingDiagnosticLog();
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, _, _) => throw new InvalidOperationException("nothing should load"), log: log);
         string missing = Path.Combine(tempDir, "missing.json");
 
@@ -315,12 +315,12 @@ public sealed class DocumentTabViewModelTests : IDisposable
         var settings = SettingsStore.InMemory();
         var sealer = new AesGcmSettingsSealer(new MemorySealingKeyStore());
         string path = WriteJsonFile();
-        var first = TestTabs.Create(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var first = TestTabs.Create(settings, TestSchemas.Catalog(),
             documentLoader: (_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }), settingsSealer: sealer);
         await first.OpenPathAsync(path);
         first.SavedSources.TogglePin(Assert.Single(first.SavedSources.Recent).Id);
 
-        var reopened = TestTabs.Create(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var reopened = TestTabs.Create(settings, TestSchemas.Catalog(),
             documentLoader: (_, _, _) => throw new InvalidOperationException(), settingsSealer: sealer);
 
         var pinned = Assert.Single(reopened.SavedSources.Pinned);
@@ -354,7 +354,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.OpenPathAsync(path);
         await vm.CloseFileAsync();
 
-        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
+        _ = vm.OpenSavedSourceAsync(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(path), opened[1].FilePathOf());
@@ -390,7 +390,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         ToastService.ActionRequested += Capture;
         try
         {
-            vm.OpenSavedSource(id);
+            _ = vm.OpenSavedSourceAsync(id);
         }
         finally
         {
@@ -422,7 +422,8 @@ public sealed class DocumentTabViewModelTests : IDisposable
         });
 
         await vm.OpenPathAsync(path, FileTypeDetector.FileKind.Hex);
-        var window = new MainWindowViewModel(SettingsStore.InMemory(), vm);
+        var shared = new SharedTabState(SettingsStore.InMemory());
+        var window = new MainWindowViewModel(shared.Settings, shared.Tabs, shared.SavedSources, () => vm);
         var before = window.ContentFontMode;
         Assert.False(vm.CanChooseContentFont);
         window.ToggleContentFont();
@@ -433,7 +434,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     private DocumentTabViewModel RevealShell(RecordingSystemLauncher launcher, string path)
-        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }),
             lineEndings: new FakeLineEndingDetector(),
             launcher: launcher);
@@ -499,7 +500,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         string after = Path.Combine(tempDir, "moved.json");
         var access = new MovingFileAccess(after);
         var opened = new List<IByteOrigin>();
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, origin, _) =>
             {
                 opened.Add(origin);
@@ -513,7 +514,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.CloseFileAsync();
         File.Move(before, after);
 
-        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
+        _ = vm.OpenSavedSourceAsync(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(after), opened[1].FilePathOf());
@@ -535,7 +536,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     private DocumentTabViewModel RequestShell(IHttpFetcher fetcher, List<IByteOrigin> loaded)
-        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(origin);
@@ -554,7 +555,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     [Fact]
     public async Task ThePasteShortcut_BelongsToTheEmptyStateOnly()
     {
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             readClipboardBytes: () => Task.FromResult<byte[]?>([1]),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { Origin = origin, FilePath = origin.LocationText() }),
             lineEndings: new FakeLineEndingDetector(),
@@ -636,7 +637,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
     private DocumentTabViewModel RequestShell(IHttpFetcher fetcher, List<IByteOrigin> loaded, Func<RequestSaveQuestion, RequestSaveChoice> answer, List<RequestSaveQuestion> asked,
         Func<string, Task<string?>>? pickCopyDestination = null)
-        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(origin);
@@ -777,7 +778,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
 
-        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
+        _ = vm.OpenSavedSourceAsync(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => loaded.Count == 2);
         await vm.CloseFileAsync();
 
@@ -817,7 +818,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     public async Task AJsonServerMessage_IsShownInAHostedJsonView()
     {
         var hosted = new List<FileTypeDetector.FileKind>();
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { Origin = origin, FilePath = origin.LocationText() }),
             lineEndings: new FakeLineEndingDetector(),
             responseDownloader: new ResponseDownloader(new SwitchableFetcher { Fail = true, Said = """{"error":"invalid key"}""" }, Path.Combine(tempDir, "Responses")),
@@ -884,7 +885,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         Assert.Single(ResponseFiles());
 
-        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
+        _ = vm.OpenSavedSourceAsync(Assert.Single(vm.SavedSources.Recent).Id);
 
         // For the status, which the shell sets last: the loader is called before that.
         await WaitUntilAsync(() => vm.RequestEditor?.StatusText?.StartsWith("Response from") == true);
@@ -1081,7 +1082,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         vm.SavedSources.ClearKeptResponses();
         Assert.Null(vm.RequestEditor);
 
-        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
+        _ = vm.OpenSavedSourceAsync(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => vm.RequestEditor?.SavedEntryId is not null);
         await PumpAsync(100);
 
@@ -1153,22 +1154,6 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.OpenPathAsync(path);
 
         Assert.False(vm.IsFindAvailable);
-    }
-
-    [Fact]
-    public async Task SwitchView_NeverCallsConfirmReplace()
-    {
-        string path = WriteJsonFile();
-        var initial = new FakeDocument { FilePath = path };
-        var switched = new FakeDocument { FilePath = path, StatusDetail = "switched" };
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
-            _ => throw new InvalidOperationException("confirmReplace must not be called for a view switch"),
-            documentLoader: (kind, _, _) => Task.FromResult<IDocumentViewModel>(kind == FileTypeDetector.FileKind.Json ? initial : switched));
-
-        await vm.OpenPathAsync(path);
-        await vm.SwitchViewAsync(FileTypeDetector.FileKind.Ndjson);
-
-        Assert.Same(switched, vm.CurrentDocument);
     }
 
     [Fact]
@@ -1275,61 +1260,32 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task OpenPaths_BothJson_EntersDiffMode()
+    public async Task TryCompare_BothJson_EntersDiffMode()
     {
         string left = WriteJsonFile("left.json");
         string right = WriteJsonFile("right.json");
         var vm = CreateViewModel((_, _, _) => throw new Exception("documentLoader must not be called for a diff"));
 
-        await vm.OpenPathsAsync(left, right);
+        Assert.True(await vm.TryCompareAsync(left, right));
 
         Assert.IsType<Argonaut.Features.Json.Diff.JsonDiffViewModel>(vm.CurrentDocument);
         Assert.Equal(left, vm.FilePath);
         Assert.Null(vm.SelectedView); // Unknown kind - the view switcher shows no selection
     }
 
-    [Fact]
-    public async Task OpenPaths_SecondNotJson_OpensFirstAlone()
+    [Theory]
+    [InlineData("right.txt", true)]
+    [InlineData("does-not-exist.json", false)]
+    public async Task TryCompare_SecondNotAJsonFile_OpensNothing(string name, bool exists)
     {
-        string left = WriteJsonFile("left.json");
-        string right = Path.Combine(tempDir, "right.txt");
-        File.WriteAllText(right, "not json at all\nplain text\n");
+        string right = Path.Combine(tempDir, name);
+        if (exists)
+            File.WriteAllText(right, "not json at all\nplain text\n");
+        var vm = CreateViewModel((_, _, _) => throw new Exception("nothing should load"));
 
-        var document = new FakeDocument { FilePath = left };
-        var vm = CreateViewModel((_, path, _) => Task.FromResult<IDocumentViewModel>(document));
+        Assert.False(await vm.TryCompareAsync(WriteJsonFile("left.json"), right));
 
-        await vm.OpenPathsAsync(left, right);
-
-        Assert.Same(document, vm.CurrentDocument);
-        Assert.Equal(left, vm.FilePath);
-    }
-
-    [Fact]
-    public async Task OpenPaths_SecondMissing_OpensFirstAlone()
-    {
-        string left = WriteJsonFile("left.json");
-        string right = Path.Combine(tempDir, "does-not-exist.json");
-
-        var document = new FakeDocument { FilePath = left };
-        var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(document));
-
-        await vm.OpenPathsAsync(left, right);
-
-        Assert.Same(document, vm.CurrentDocument);
-        Assert.Equal(left, vm.FilePath);
-    }
-
-    [Fact]
-    public async Task OpenPaths_NoSecond_BehavesLikeOpenPath()
-    {
-        string left = WriteJsonFile("left.json");
-        var document = new FakeDocument { FilePath = left };
-        var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(document));
-
-        await vm.OpenPathsAsync(left, null);
-
-        Assert.Same(document, vm.CurrentDocument);
-        Assert.True(vm.IsFileOpen);
+        Assert.True(vm.IsUnused);
     }
 
     [Fact]
@@ -1710,7 +1666,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         => WaitUntilAsync(() => vm.Selection is { } selection && !ReferenceEquals(selection, shown));
 
     private DocumentTabViewModel CreateFollowingViewModel(FakeFilterFiles filters, List<string> loaded)
-        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(Gather(origin));

@@ -1493,7 +1493,9 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         launcher.RevealFile(grant.Path);
     }
 
-    /// <summary>A saved request: the pane filled in, and sent.</summary>
+    /// <summary>A saved request: the pane filled in, with the response kept from last time if there
+    /// is one. Never sent - a request can change something at the other end, so only the user's
+    /// Send does that.</summary>
     private async Task ReopenRequestAsync(HttpRequestSpec request, string entryId)
     {
         if (RefusedWhileSaving())
@@ -1507,19 +1509,17 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         var editor = await OpenRequestPaneAsync(request);
         editor.MarkSaved(entryId, request);
 
-        // The response kept from last time opens at once; with none, the request is sent.
+        var locator = new HttpLocator(request);
+        savedSources.Touch(locator);
+        ReloadSavedSources();
+
+        // With none kept, the response area says to send.
         if (savedSources.Find(entryId) is { ResponseFile: { } file, ResponseFetchedAt: var fetchedAt, ResponseMediaType: var mediaType }
             && responseStore?.PathOf(file) is { } path)
         {
-            var locator = new HttpLocator(request);
-            savedSources.Touch(locator);
-            ReloadSavedSources();
             await OpenOriginAsync(new HttpResponseOrigin(locator, path, mediaType, kept: true), addToRecents: false, fromRequest: true);
             editor.Say($"Response from {(fetchedAt ?? DateTimeOffset.Now).ToLocalTime():d MMM, HH:mm} - Send to refresh");
-            return;
         }
-
-        await editor.SendAsync();
     }
 
     /// <summary>The locator to remember for an opened or saved document: a file described by the

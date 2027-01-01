@@ -78,7 +78,7 @@ the server said.
 A request is saved to your list the first time it succeeds. Change a saved request and Argonaut
 asks, when you're done, whether to update it or save it as a new one. The last response to each
 saved request is kept, so reopening it shows that response at once - with the time it was fetched -
-until you send again. Kept responses are capped at 1 GB in total, oldest first, and **Clear kept
+until you send again. Opening a saved request never sends it by itself. Kept responses are capped at 1 GB in total, oldest first, and **Clear kept
 responses** on the start screen deletes them.
 
 ## Recent and pinned

@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Argonaut.Engine.Transforms;
 using Argonaut.Ui.ViewModels;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -23,6 +24,12 @@ public partial class RecipeEditorDialog : Window
     private void OnForward(object? sender, RoutedEventArgs e) => Editor.Reverse = false;
 
     private void OnReverse(object? sender, RoutedEventArgs e) => Editor.Reverse = true;
+
+    private void OnMakeList(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.MakeList;
+
+    private void OnReshapeLines(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.ReshapeLines;
+
+    private void OnReplaceInLines(object? sender, RoutedEventArgs e) => Editor.Action = RecipeAction.ReplaceInLines;
 
     private void OnCreate(object? sender, RoutedEventArgs e)
     {
@@ -50,6 +57,14 @@ public partial class RecipeEditorDialog : Window
 
         e.Handled = true;
         Editor.Rename();
+    }
+
+    /// <summary>Enter ends a sentence out of habit, and would otherwise press Apply: the dialog would
+    /// close with the description unsaved.</summary>
+    private void OnDescriptionKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+            e.Handled = true;
     }
 
     /// <summary>A rename rebuilds the list, and focus leaving the name box is often a click on

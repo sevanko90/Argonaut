@@ -104,6 +104,66 @@ public class RecipeEditorViewModelTests
     }
 
     [Fact]
+    public void APattern_ReshapesThePreview_CountsWhatDoesNotMatch_AndTurnsReverseOff()
+    {
+        var editor = Editor("[\n'a' => 1,\n'b' => 2\n];\n");
+        editor.Reverse = true;
+        Assert.True(editor.MakesList);
+
+        editor.Action = RecipeAction.ReshapeLines;
+        Assert.Contains("needs at least one marker", editor.PreviewProblem);
+
+        editor.Pattern = "'{key}' => {value}";
+
+        Assert.False(editor.Reverse);
+        editor.Template = "{key}";
+        Assert.Equal("[\na\nb\n];\n", editor.PreviewText);
+        Assert.Equal("2 lines don’t match, left as is", editor.PreviewUnmatched);
+
+        editor.DropUnmatchedLines = true;
+        Assert.Equal("a\nb\n", editor.PreviewText);
+        Assert.Equal("2 lines don’t match, dropped", editor.PreviewUnmatched);
+        Assert.Equal("'{key}' => {value}", editor.CurrentRecipe.Pattern);
+        Assert.True(editor.CurrentRecipe.DropUnmatchedLines);
+    }
+
+    [Fact]
+    public void ReplacingInLines_ChangesOnlyThePiece_AndTheCaptions()
+    {
+        var editor = Editor("  id=7,Password=abc,user=bob\n");
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.TrimLines = false;
+        editor.Pattern = "password={secret}";
+        editor.Template = "password=redacted";
+        Assert.Equal("Each line looks like", editor.PatternCaption);
+
+        editor.Action = RecipeAction.ReplaceInLines;
+        editor.IgnoreCase = true;
+
+        Assert.Equal("  id=7,password=redacted,user=bob\n", editor.PreviewText);
+        Assert.Equal("Find", editor.PatternCaption);
+        Assert.Equal("Replace with", editor.TemplateCaption);
+        Assert.True(editor.CurrentRecipe is { Action: RecipeAction.ReplaceInLines, IgnoreCase: true });
+    }
+
+    [Fact]
+    public void ChoosingAPatternRecipe_WhileReversed_GoesForward()
+    {
+        var store = Store();
+        store.Save("Keys", new Recipe { Action = RecipeAction.ReshapeLines, Pattern = "{k}={v}", Template = "{k}" });
+        var editor = Editor("a=1\nb=2\n", store);
+        editor.Reverse = true;
+
+        editor.SelectedRow = Row(editor, "Keys", isUser: true);
+
+        Assert.False(editor.Reverse);
+        Assert.True(editor.ReshapesLines);
+        Assert.False(editor.IsModified);
+        Assert.Equal("a\nb\n", editor.PreviewText);
+        Assert.Null(editor.PreviewUnmatched);
+    }
+
+    [Fact]
     public void AnInputTheRecipeCannotRead_IsAProblem_NotAPreview()
     {
         var editor = Editor("plain\n");
@@ -118,12 +178,94 @@ public class RecipeEditorViewModelTests
     [Fact]
     public void Preview_ReadsOnlyTheStartOfALongDocument()
     {
-        string document = string.Concat(Enumerable.Range(0, 200).Select(i => $"line{i}\n"));
+        string document = string.Concat(Enumerable.Range(0, 2 * RecipeEditorViewModel.PreviewLines).Select(i => $"line{i}\n"));
 
         var editor = Editor(document);
 
         Assert.Equal($"first {RecipeEditorViewModel.PreviewLines} lines", editor.PreviewCaption);
         Assert.EndsWith($"line{RecipeEditorViewModel.PreviewLines - 1}", editor.PreviewText);
+    }
+
+    [Fact]
+    public void TheSource_StaysAsItIs_WithADotOnEachLineThatDoesNotMatch()
+    {
+        var editor = Editor("[\r\n'a' => 1,\r\n\r\n'b' => 2\r\n];\r\n");
+        Assert.Equal("", editor.SourceMarks);
+
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.Template = "{key}";
+        editor.Pattern = "'{key}' => {value}";
+
+        Assert.Equal("[\n'a' => 1,\n\n'b' => 2\n];\n", editor.SourceText);
+        Assert.Equal("1\n2\n3\n4\n5", editor.SourceLineNumbers);
+        Assert.Equal("●\n\n\n\n●", editor.SourceMarks);
+        Assert.Equal([new("[\n", true), new("'a' => 1,\n\n'b' => 2\n", false), new("];\n", true)], editor.SourceSpans);
+
+        editor.Pattern = "{key";
+        Assert.NotNull(editor.PreviewProblem);
+        Assert.Equal("", editor.SourceMarks);
+        Assert.Equal([new(editor.SourceText, false)], editor.SourceSpans);
+    }
+
+    [Theory]
+    [InlineData('\r')]
+    [InlineData('\v')]
+    [InlineData('\f')]
+    [InlineData('\u0085')]
+    [InlineData('\u2028')]
+    [InlineData('\u2029')]
+    public void ABreakInsideALine_IsNotShownAsOne_SoTheNumbersAndDotsStayBesideTheirLines(char alsoBreaks)
+    {
+        var editor = Editor($"a=1{alsoBreaks}2\nplain\n");
+        editor.Action = RecipeAction.ReshapeLines;
+        editor.Pattern = "{k}={v}";
+
+        Assert.Equal("a=1 2\nplain\n", editor.SourceText);
+        Assert.Equal("a=1 2\nplain\n", editor.PreviewText);
+        Assert.Equal("\n●", editor.SourceMarks);
+    }
+
+    [Fact]
+    public void ADescription_IsEditedAndSavedWithTheRecipe()
+    {
+        var store = Store();
+        store.Save("Pipes", new Recipe { Separator = "|" });
+        var editor = Editor("a\nb\n", store);
+        editor.SelectedRow = Row(editor, "Pipes", isUser: true);
+        Assert.Equal("", editor.Description);
+        Assert.False(editor.IsModified);
+
+        editor.Description = " Joins with pipes. ";
+        Assert.True(editor.IsModified);
+
+        Assert.True(editor.SaveChanges());
+        Assert.False(editor.IsModified);
+        Assert.Equal("Joins with pipes.", editor.Description);
+        Assert.Equal("Joins with pipes.", store.Load(editor.SelectedEntry!.Value)!.Description);
+
+        editor.Description = "Something else";
+        editor.Revert();
+        Assert.Equal("Joins with pipes.", editor.Description);
+
+        editor.Description = " ";
+        Assert.True(editor.SaveChanges());
+        Assert.Null(store.Load(editor.SelectedEntry!.Value)!.Description);
+    }
+
+    [Fact]
+    public void RenamingWithAnUnsavedDescription_KeepsIt()
+    {
+        var store = Store();
+        store.Save("Pipes", new Recipe { Separator = "|" });
+        var editor = Editor("a", store);
+        editor.SelectedRow = Row(editor, "Pipes", isUser: true);
+
+        editor.Description = "Joins with pipes.";
+        editor.Name = "Bars";
+        Assert.True(editor.Rename());
+
+        Assert.Equal("Joins with pipes.", editor.Description);
+        Assert.True(editor.IsModified);
     }
 
     [Fact]
@@ -197,7 +339,7 @@ public class RecipeEditorViewModelTests
         Assert.Contains(RecipeEditorViewModel.NewRecipeName, Listed(editor));
         Assert.True(editor.IsUserRecipe);
         Assert.Equal("|", editor.Separator);
-        Assert.Null(editor.Description);
+        Assert.Equal("", editor.Description);
     }
 
     [Fact]

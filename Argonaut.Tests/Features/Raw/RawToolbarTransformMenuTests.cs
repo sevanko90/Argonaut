@@ -154,6 +154,23 @@ public sealed class RawToolbarTransformMenuTests
     }
 
     [AvaloniaFact]
+    public async Task StripValues_LeavesTheKeys_AndIsNotOfferedInReverse()
+    {
+        var (vm, toolbar, window) = await ShownAsync("[\n  'a' => 1,\n\n  'b' => 'x'\n];\n");
+        using var _ = vm;
+        var items = Open(toolbar, window).Items.OfType<MenuItem>().ToList();
+
+        var reverse = items.Single(i => (string?)i.Header == "Reverse a recipe").Items.OfType<MenuItem>().Select(i => (string?)i.Header);
+        Assert.Equal(["Comma-separated list", "JSON string array", "SQL IN list"], reverse);
+
+        items.Single(i => (string?)i.Header == "Strip values").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await WaitUntilAsync(() => !vm.IsTransforming && DocumentText(vm)[0] == '[' && !DocumentText(vm).Contains("=>"));
+
+        Assert.Equal("[\na\n\nb\n];\n", DocumentText(vm));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task EditRecipes_OpensTheDialog()
     {
         var (vm, toolbar, window) = await ShownAsync("a\nb\n");

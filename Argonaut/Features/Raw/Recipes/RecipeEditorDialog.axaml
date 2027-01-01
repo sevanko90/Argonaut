@@ -8,8 +8,8 @@
         x:Class="Argonaut.Features.Raw.Recipes.RecipeEditorDialog"
         x:DataType="recipes:RecipeEditorViewModel"
         Title="Recipes"
-        Width="860" Height="660"
-        MinWidth="680" MinHeight="480"
+        Width="1180" Height="760"
+        MinWidth="940" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource AppWindowBackgroundBrush}">
     <Window.Styles>
@@ -85,6 +85,33 @@
             <Setter Property="MinHeight" Value="20" />
             <Setter Property="Margin" Value="0,10,0,2" />
         </Style>
+
+        <!-- The source and result boxes, with line numbers like the raw view's. -->
+        <Style Selector="Border.pane">
+            <Setter Property="Background" Value="{DynamicResource AppFieldBackgroundBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="ClipToBounds" Value="True" />
+        </Style>
+        <Style Selector="Border.paneheader">
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="12,0" />
+        </Style>
+        <Style Selector=":is(TextBlock).panetext">
+            <Setter Property="FontFamily" Value="{DynamicResource AppMonoFontFamily}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="LineHeight" Value="20" />
+        </Style>
+        <Style Selector="Run.unmatched">
+            <Setter Property="Foreground" Value="{DynamicResource AppMutedTextBrush}" />
+        </Style>
+        <Style Selector="TextBlock.gutter">
+            <Setter Property="MinWidth" Value="28" />
+            <Setter Property="TextAlignment" Value="Right" />
+            <Setter Property="Foreground" Value="{DynamicResource AppSubtleIconBrush}" />
+        </Style>
     </Window.Styles>
 
     <Grid ColumnDefinitions="210,*">
@@ -140,11 +167,12 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Column="1" Margin="22,18,22,18" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="16">
+        <Grid Grid.Column="1" Margin="22,18,22,18" ColumnDefinitions="430,*" ColumnSpacing="22"
+              RowDefinitions="Auto,*,Auto" RowSpacing="16">
 
-            <!-- Which recipe, whether it has unsaved changes, and which way it runs. -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <StackPanel Grid.Column="0" Spacing="3">
+            <!-- Which recipe, and whether it has unsaved changes. -->
+            <Grid Grid.Row="0">
+                <StackPanel Spacing="3">
                     <StackPanel Orientation="Horizontal" Spacing="10">
                         <TextBox x:Name="NameBox"
                                  Text="{Binding Name, Mode=TwoWay}"
@@ -170,29 +198,74 @@
                                FontSize="12"
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppMutedTextBrush}"
-                               IsVisible="{Binding Description, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                               IsVisible="{Binding !IsUserRecipe}" />
+                    <TextBox Text="{Binding Description, Mode=TwoWay}"
+                             IsVisible="{Binding IsUserRecipe}"
+                             PlaceholderText="Add a description"
+                             FontSize="12"
+                             TextWrapping="Wrap"
+                             MinHeight="28"
+                             Padding="6,4"
+                             Margin="-7,4,0,0"
+                             KeyDown="OnDescriptionKeyDown" />
                 </StackPanel>
-                <Border Grid.Column="1" Classes="segments" VerticalAlignment="Top">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Classes="segment" Classes.chosen="{Binding IsForward}" Click="OnForward"
-                                Content="Make a list"
-                                ToolTip.Tip="Each line becomes an item of the list" />
-                        <Button Classes="segment" Classes.chosen="{Binding Reverse}" Click="OnReverse"
-                                Content="Take it apart"
-                                ToolTip.Tip="Each item of a list made this way becomes a line again" />
-                    </StackPanel>
-                </Border>
             </Grid>
 
             <!-- The recipe's settings, labels above their fields. -->
-            <StackPanel Grid.Row="1" Spacing="10">
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="10">
+                <!-- What kind of recipe, which decides the settings below. Only a list runs both ways. -->
                 <StackPanel>
-                    <TextBlock Classes="fieldlabel" Text="Each line becomes" />
+                    <TextBlock Classes="fieldlabel" Text="What it does" />
+                    <StackPanel Spacing="8">
+                        <Border Classes="segments" HorizontalAlignment="Left">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Classes="segment" Classes.chosen="{Binding MakesList}" Click="OnMakeList" Content="List" />
+                                <Button Classes="segment" Classes.chosen="{Binding ReshapesLines}" Click="OnReshapeLines" Content="Reshape lines" />
+                                <Button Classes="segment" Classes.chosen="{Binding ReplacesInLines}" Click="OnReplaceInLines" Content="Replace in lines" />
+                            </StackPanel>
+                        </Border>
+                        <Border Classes="segments" HorizontalAlignment="Left"
+                                IsVisible="{Binding MakesList}">
+                            <StackPanel Orientation="Horizontal">
+                                <Button Classes="segment" Classes.chosen="{Binding IsForward}" Click="OnForward"
+                                        Content="Make a list"
+                                        ToolTip.Tip="Each line becomes an item of the list" />
+                                <Button Classes="segment" Classes.chosen="{Binding Reverse}" Click="OnReverse"
+                                        Content="Take it apart"
+                                        ToolTip.Tip="Each item of a list made this way becomes a line again" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <TextBlock Margin="0,6,0,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="{Binding ActionSummary}" />
+                </StackPanel>
+                <StackPanel IsVisible="{Binding UsesPattern}">
+                    <TextBlock Classes="fieldlabel" Text="{Binding PatternCaption}" />
+                    <TextBox Classes="literal"
+                             Text="{Binding Pattern, Mode=TwoWay}"
+                             PlaceholderText="{Binding PatternExample}"
+                             ToolTip.Tip="A space matches any spacing, \t one tab. When reshaping, end with ... to repeat a marker, as in {field}, ..." />
+                    <TextBlock Margin="0,6,0,0"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               Text="Names in {braces} aren’t fixed keywords. They’re markers you make up, each standing for whatever text is in that place. Use a marker again below to keep its text, or leave it out to drop it. Only {line}, the whole line, is built in." />
+                    <TextBlock Margin="0,4,0,0"
+                               FontSize="12"
+                               TextWrapping="Wrap"
+                               Foreground="{DynamicResource AppMutedTextBrush}"
+                               IsVisible="{Binding ReplacesInLines}"
+                               Text="With nothing after it, a marker stops at its closing quote, or at the next space or punctuation. To stop somewhere else, type what comes next." />
+                </StackPanel>
+                <StackPanel>
+                    <TextBlock Classes="fieldlabel" Text="{Binding TemplateCaption}" />
                     <TextBox Classes="literal"
                              Text="{Binding Template, Mode=TwoWay}"
-                             ToolTip.Tip="{}{line} stands for the line. \n is a line break, \t a tab." />
+                             ToolTip.Tip="{}{line} is the whole line. Any markers above can be used too. \n is a line break, \t a tab." />
                 </StackPanel>
-                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
+                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="10" IsVisible="{Binding MakesList}">
                     <StackPanel Grid.Column="0">
                         <TextBlock Classes="fieldlabel" Text="Between items" />
                         <TextBox Classes="literal" Text="{Binding Separator, Mode=TwoWay}"
@@ -215,59 +288,80 @@
                                   ToolTip.Tip="How a quote in a line is escaped, so it stays inside the template's quotes" />
                     </StackPanel>
                 </Grid>
-                <StackPanel Orientation="Horizontal" Spacing="20">
+                <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding UsesPattern}">
+                    <TextBlock Text="Escape what the markers hold" FontSize="12" VerticalAlignment="Center" />
+                    <ComboBox Classes="compact"
+                              MinWidth="110"
+                              ItemsSource="{x:Static recipes:RecipeEditorViewModel.EscapeChoices}"
+                              SelectedIndex="{Binding EscapeIndex, Mode=TwoWay}"
+                              ToolTip.Tip="How a quote in a marker's text is escaped, so it stays inside the quotes you put round it" />
+                </StackPanel>
+                <WrapPanel ItemSpacing="20">
                     <CheckBox Classes="compact" IsChecked="{Binding TrimLines, Mode=TwoWay}" Content="Trim spaces" />
                     <CheckBox Classes="compact" IsChecked="{Binding SkipBlankLines, Mode=TwoWay}" Content="Skip blank lines" />
-                </StackPanel>
+                    <CheckBox Classes="compact" IsChecked="{Binding IgnoreCase, Mode=TwoWay}" Content="Ignore case"
+                              IsVisible="{Binding UsesPattern}" />
+                    <CheckBox Classes="compact" IsChecked="{Binding DropUnmatchedLines, Mode=TwoWay}" Content="Drop lines that don’t match"
+                              IsVisible="{Binding UsesPattern}" />
+                </WrapPanel>
             </StackPanel>
+            </ScrollViewer>
 
-            <!-- The result on the start of the document, with line numbers like the raw view's. -->
-            <Border Grid.Row="2"
-                    Background="{DynamicResource AppFieldBackgroundBrush}"
-                    BorderBrush="{DynamicResource AppBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="8"
-                    ClipToBounds="True">
-                <Grid RowDefinitions="30,*">
-                    <Border Grid.Row="0"
-                            BorderBrush="{DynamicResource AppBorderBrush}"
-                            BorderThickness="0,0,0,1"
-                            Padding="12,0">
-                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                            <TextBlock Text="Preview" FontSize="11" FontWeight="SemiBold" />
-                            <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
-                            <TextBlock Text="{Binding PreviewCaption}" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
-                        </StackPanel>
-                    </Border>
-                    <ScrollViewer Grid.Row="1"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto">
-                        <Grid ColumnDefinitions="Auto,*" Margin="0,8">
-                            <TextBlock Grid.Column="0"
-                                       Text="{Binding PreviewLineNumbers}"
-                                       MinWidth="28"
-                                       Margin="0,0,12,0"
-                                       TextAlignment="Right"
-                                       FontFamily="{DynamicResource AppMonoFontFamily}"
-                                       FontSize="12" LineHeight="20"
-                                       Foreground="{DynamicResource AppSubtleIconBrush}" />
-                            <SelectableTextBlock Grid.Column="1"
-                                                 Text="{Binding PreviewText}"
-                                                 Margin="0,0,12,0"
-                                                 FontFamily="{DynamicResource AppMonoFontFamily}"
-                                                 FontSize="12" LineHeight="20" />
-                        </Grid>
-                    </ScrollViewer>
-                    <TextBlock Grid.Row="1"
-                               Margin="12,10"
-                               Text="{Binding PreviewProblem}"
-                               TextWrapping="Wrap"
-                               FontSize="12"
-                               IsVisible="{Binding PreviewProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                </Grid>
-            </Border>
+            <!-- The start of the document, and under it what the recipe makes of it. -->
+            <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" RowDefinitions="*,*" RowSpacing="10">
+                <Border Grid.Row="0" Classes="pane">
+                    <Grid RowDefinitions="30,*">
+                        <Border Grid.Row="0" Classes="paneheader">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="Source" FontSize="11" FontWeight="SemiBold" />
+                                <TextBlock Text="·" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
+                                <TextBlock Text="{Binding PreviewCaption}" FontSize="11" Foreground="{DynamicResource AppMutedTextBrush}" />
+                                <TextBlock Text="{Binding PreviewUnmatched, StringFormat='● {0}'}" FontSize="11"
+                                           Margin="6,0,0,0"
+                                           Foreground="{DynamicResource AppMutedTextBrush}"
+                                           IsVisible="{Binding PreviewUnmatched, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer Grid.Row="1"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto">
+                            <Grid ColumnDefinitions="Auto,16,*" Margin="0,8">
+                                <TextBlock Grid.Column="0" Classes="panetext gutter" Text="{Binding SourceLineNumbers}" />
+                                <TextBlock Grid.Column="1" Classes="panetext" Text="{Binding SourceMarks}"
+                                           TextAlignment="Center"
+                                           Foreground="{DynamicResource AppMutedTextBrush}" />
+                                <SelectableTextBlock Grid.Column="2" Classes="panetext"
+                                                     Inlines="{Binding SourceSpans, Converter={x:Static recipes:SourceSpanInlines.Converter}}" Margin="0,0,12,0" />
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+                <Border Grid.Row="1" Classes="pane">
+                    <Grid RowDefinitions="30,*">
+                        <Border Grid.Row="0" Classes="paneheader">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="Result" FontSize="11" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </Border>
+                        <ScrollViewer Grid.Row="1"
+                                      HorizontalScrollBarVisibility="Auto"
+                                      VerticalScrollBarVisibility="Auto">
+                            <Grid ColumnDefinitions="Auto,16,*" Margin="0,8">
+                                <TextBlock Grid.Column="0" Classes="panetext gutter" Text="{Binding PreviewLineNumbers}" />
+                                <SelectableTextBlock Grid.Column="2" Classes="panetext" Text="{Binding PreviewText}" Margin="0,0,12,0" />
+                            </Grid>
+                        </ScrollViewer>
+                        <TextBlock Grid.Row="1"
+                                   Margin="12,10"
+                                   Text="{Binding PreviewProblem}"
+                                   TextWrapping="Wrap"
+                                   FontSize="12"
+                                   IsVisible="{Binding PreviewProblem, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                    </Grid>
+                </Border>
+            </Grid>
 
-            <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+            <Grid Grid.Row="2" Grid.ColumnSpan="2" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8">
                     <Button Classes="dialog" Content="Save changes" Click="OnSaveChanges"
                             IsEnabled="{Binding IsModified}"

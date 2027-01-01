@@ -17,17 +17,112 @@ namespace Argonaut.Engine.Transforms;
 /// </summary>
 public static class RecipeRunner
 {
+    /// <param name="unmatchedLines">Given the 1-based number of each line the returned count counts.
+    /// For a preview: over a whole document it would grow with the document, so leave it null.</param>
+    /// <returns>How many lines, blank ones aside, did not look like the recipe's pattern; 0 without
+    /// one.</returns>
     /// <exception cref="TransformException">The input does not fit the recipe; the message is for
     /// the user.</exception>
-    public static void Run(Recipe recipe, TransformDirection direction, IByteSource input, IBufferWriter<byte> output,
-        CancellationToken stopping)
+    public static long Run(Recipe recipe, TransformDirection direction, IByteSource input, IBufferWriter<byte> output,
+        CancellationToken stopping, ICollection<int>? unmatchedLines = null)
     {
         ArgumentNullException.ThrowIfNull(recipe);
+
+        if (recipe.Action != RecipeAction.MakeList)
+        {
+            if (direction == TransformDirection.Reverse)
+                throw new TransformException("Only a list recipe can be reversed.");
+
+            return Reshape(recipe, input, output, unmatchedLines, stopping);
+        }
 
         if (direction == TransformDirection.Forward)
             Wrap(recipe, input, output, stopping);
         else
             Unwrap(recipe, input, output, stopping);
+
+        return 0;
+    }
+
+    /// <summary>
+    /// Rewrites each line, or the pieces of it, that look like the recipe's pattern. Unlike <see cref="Wrap"/>, which
+    /// makes a list, the result is still the document's lines, so it keeps their kind of line break
+    /// and a final one.
+    /// </summary>
+    private static long Reshape(Recipe recipe, IByteSource input, IBufferWriter<byte> output,
+        ICollection<int>? unmatchedLines, CancellationToken stopping)
+    {
+        var pattern = LinePattern.Parse(recipe);
+        var values = new List<Range>();
+        bool replacing = recipe.Action == RecipeAction.ReplaceInLines;
+        long unmatched = 0;
+
+        using var reader = new TransformLineReader(input);
+        bool first = true;
+        while (reader.TryRead(out var line))
+        {
+            reader.ThrowIfStopping(stopping);
+            bool blank = line.Trim(TransformLineReader.SpacesAndTabs).IsEmpty;
+            if (blank && recipe.SkipBlankLines)
+                continue;
+
+            var content = line.Trim(pattern.Edges);
+            int start = 0, end = 0;
+            bool matched = replacing
+                ? pattern.TryFindNext(content, 0, values, out start, out end)
+                : pattern.TryMatch(content, values);
+            if (!matched)
+            {
+                if (!blank)
+                {
+                    unmatched++;
+                    unmatchedLines?.Add(reader.LineNumber);
+                }
+
+                if (recipe.DropUnmatchedLines)
+                    continue;
+            }
+
+            if (!first)
+                output.Write(reader.NewLine);
+
+            first = false;
+            if (!matched)
+            {
+                output.Write(line);
+                continue;
+            }
+
+            int indent = line.Length - line.TrimStart(pattern.Edges).Length;
+            if (!recipe.TrimLines)
+                output.Write(line[..indent]);
+
+            if (replacing)
+            {
+                int copied = 0;
+                do
+                {
+                    output.Write(content[copied..start]);
+                    pattern.Write(content, values, recipe.Escape, output);
+                    copied = end;
+                }
+                while (pattern.TryFindNext(content, end, values, out start, out end));
+
+                output.Write(content[copied..]);
+            }
+            else
+            {
+                pattern.Write(content, values, recipe.Escape, output);
+            }
+
+            if (!recipe.TrimLines && indent < line.Length)
+                output.Write(line[(indent + content.Length)..]);
+        }
+
+        if (!first && reader.EndedWithNewline)
+            output.Write(reader.NewLine);
+
+        return unmatched;
     }
 
     private static void Wrap(Recipe recipe, IByteSource input, IBufferWriter<byte> output, CancellationToken stopping)

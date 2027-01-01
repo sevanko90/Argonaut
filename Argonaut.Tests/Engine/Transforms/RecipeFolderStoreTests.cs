@@ -40,6 +40,18 @@ public sealed class RecipeFolderStoreTests : IDisposable
     }
 
     [Fact]
+    public void Save_RoundTripsAPattern_AndNothingWorkedOutFromIt()
+    {
+        var mine = new Recipe { Action = RecipeAction.ReplaceInLines, Pattern = "{a}\t{b}", Template = "{b}", DropUnmatchedLines = true };
+
+        var saved = store.Save("mine", mine);
+
+        Assert.Equal(mine, store.Load(saved));
+        Assert.Contains("\"action\": \"replaceInLines\"", File.ReadAllText(saved.FilePath));
+        Assert.DoesNotContain("isReversible", File.ReadAllText(saved.FilePath));
+    }
+
+    [Fact]
     public void Save_RoundTrips_AndShadowsAPresetOfTheSameName()
     {
         var mine = new Recipe { Template = "\"{line}\"", Separator = "|", Escape = TextEscape.Csv };
@@ -109,6 +121,7 @@ public sealed class RecipeFolderStoreTests : IDisposable
         foreach (var entry in store.Enumerate())
         {
             var recipe = store.Load(entry)!;
+            Assert.NotNull(recipe.Pattern);
             Assert.NotNull(recipe.Template);
             Assert.NotNull(recipe.Separator);
             Assert.NotNull(recipe.Open);

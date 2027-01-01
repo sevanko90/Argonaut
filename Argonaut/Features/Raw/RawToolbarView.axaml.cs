@@ -84,12 +84,12 @@ public partial class RawToolbarView : UserControl
         var recipes = transforms.ListRecipes();
         var reverse = new MenuItem { Header = "Reverse a recipe" };
         foreach (var entry in recipes)
-        {
             items.Add(Item(entry.DisplayName, () => transforms.ApplyRecipeAsync(entry, TransformDirection.Forward)));
-            reverse.Items.Add(Item(entry.DisplayName, () => transforms.ApplyRecipeAsync(entry, TransformDirection.Reverse)));
-        }
 
-        if (recipes.Count > 0)
+        foreach (var entry in transforms.ListReversibleRecipes())
+            reverse.Items.Add(Item(entry.DisplayName, () => transforms.ApplyRecipeAsync(entry, TransformDirection.Reverse)));
+
+        if (reverse.Items.Count > 0)
             items.Add(reverse);
 
         items.Add(new Separator());

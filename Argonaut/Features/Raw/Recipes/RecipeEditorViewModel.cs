@@ -33,7 +33,7 @@ public sealed record RecipeListRow(string Text, RecipeEntry? Entry)
 /// </summary>
 public sealed class RecipeEditorViewModel : ObservableObject
 {
-    internal const int PreviewLines = 50;
+    internal const int PreviewLines = 200;
     internal const int PreviewInputBytes = 64 * 1024;
     internal const int PreviewOutputChars = 64 * 1024;
 
@@ -56,6 +56,11 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private Recipe loaded = new();
     private RecipeListRow? selectedRow;
     private string name = "";
+    private string pattern = "";
+    private string description = "";
+    private RecipeAction action;
+    private bool ignoreCase;
+    private bool dropUnmatchedLines;
     private string template = "";
     private int escapeIndex;
     private string separator = "";
@@ -66,6 +71,9 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private bool reverse;
     private string previewText = "";
     private string previewLineNumbers = "";
+    private string sourceMarks = "";
+    private IReadOnlyList<SourceSpan> sourceSpans;
+    private string? previewUnmatched;
     private string? previewProblem;
     private string? storeProblem;
 
@@ -76,6 +84,9 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         this.store = store;
         (this.previewInput, this.previewInputLines, this.previewIsPartial) = ReadPreviewInput(document);
+        SourceText = ShownLines(this.previewInput);
+        SourceLineNumbers = LineNumbers(SourceText);
+        this.sourceSpans = Spans(SourceText, []);
 
         Rows = new ObservableCollection<RecipeListRow>();
         Reload(initial);
@@ -121,7 +132,77 @@ public sealed class RecipeEditorViewModel : ObservableObject
         set => SetField(ref this.name, value);
     }
 
-    public string? Description => this.loaded.Description;
+    /// <summary>One sentence on what the recipe is for, empty without one. Saved with the settings,
+    /// but no part of what the recipe does, so the preview does not follow it.</summary>
+    public string Description
+    {
+        get => this.description;
+        set
+        {
+            if (SetField(ref this.description, value ?? ""))
+                OnPropertyChanged(nameof(IsModified));
+        }
+    }
+
+    /// <summary>What kind of recipe this is. Chosen first, as it decides which settings show; only a
+    /// list has a <see cref="Reverse"/>, so choosing another kind turns that off.</summary>
+    public RecipeAction Action
+    {
+        get => this.action;
+        set
+        {
+            if (value != RecipeAction.MakeList)
+                Reverse = false;
+
+            SetSetting(ref this.action, value);
+            foreach (string changed in ActionProperties)
+                OnPropertyChanged(changed);
+        }
+    }
+
+    private static readonly string[] ActionProperties =
+        [nameof(MakesList), nameof(ReshapesLines), nameof(ReplacesInLines), nameof(UsesPattern), nameof(ActionSummary),
+            nameof(PatternCaption), nameof(TemplateCaption), nameof(PatternExample)];
+
+    public bool MakesList => Action == RecipeAction.MakeList;
+
+    public bool ReshapesLines => Action == RecipeAction.ReshapeLines;
+
+    public bool ReplacesInLines => Action == RecipeAction.ReplaceInLines;
+
+    public bool UsesPattern => !MakesList;
+
+    public string ActionSummary => Action switch
+    {
+        RecipeAction.ReshapeLines => "Rewrites each line from its parts.",
+        RecipeAction.ReplaceInLines => "Changes a piece of text wherever it appears, and leaves the rest of the line.",
+        _ => "Joins the lines into one list, or takes a list apart into lines.",
+    };
+
+    /// <summary>What a line, or the piece to replace, looks like, in display form.</summary>
+    public string Pattern
+    {
+        get => this.pattern;
+        set => SetSetting(ref this.pattern, value);
+    }
+
+    public string PatternCaption => ReplacesInLines ? "Find" : "Each line looks like";
+
+    public string PatternExample => ReplacesInLines ? "e.g. password={secret}" : "e.g. '{key}' => {value}";
+
+    public string TemplateCaption => ReplacesInLines ? "Replace with" : "Each line becomes";
+
+    public bool IgnoreCase
+    {
+        get => this.ignoreCase;
+        set => SetSetting(ref this.ignoreCase, value);
+    }
+
+    public bool DropUnmatchedLines
+    {
+        get => this.dropUnmatchedLines;
+        set => SetSetting(ref this.dropUnmatchedLines, value);
+    }
 
     public string Template
     {
@@ -202,7 +283,11 @@ public sealed class RecipeEditorViewModel : ObservableObject
     /// <summary>The recipe as the fields now describe it.</summary>
     public Recipe CurrentRecipe => new()
     {
-        Description = this.loaded.Description,
+        Description = DescriptionToSave,
+        Pattern = RecipeFieldText.FromDisplay(Pattern),
+        Action = Action,
+        IgnoreCase = IgnoreCase,
+        DropUnmatchedLines = DropUnmatchedLines,
         Template = RecipeFieldText.FromDisplay(Template),
         Escape = (TextEscape)EscapeIndex,
         Separator = RecipeFieldText.FromDisplay(Separator),
@@ -212,8 +297,37 @@ public sealed class RecipeEditorViewModel : ObservableObject
         SkipBlankLines = SkipBlankLines,
     };
 
+    /// <summary>As the file has it until it is edited, so one written by hand with stray spaces does
+    /// not open as modified.</summary>
+    private string? DescriptionToSave =>
+        Description == (this.loaded.Description ?? "") ? this.loaded.Description
+        : string.IsNullOrWhiteSpace(Description) ? null
+        : Description.Trim();
+
     /// <summary>The fields differ from the recipe as it was loaded or last saved.</summary>
     public bool IsModified => CurrentRecipe != this.loaded;
+
+    /// <summary>The start of the document as it is, shown above the result to write the recipe
+    /// against.</summary>
+    public string SourceText { get; }
+
+    public string SourceLineNumbers { get; }
+
+    /// <summary>A dot on each line of <see cref="SourceText"/> that does not look like the pattern,
+    /// and nothing on the others, for the column beside it.</summary>
+    public string SourceMarks
+    {
+        get => this.sourceMarks;
+        private set => SetField(ref this.sourceMarks, value);
+    }
+
+    /// <summary><see cref="SourceText"/> split where matching lines meet ones that don't, so the
+    /// latter can be drawn fainter.</summary>
+    public IReadOnlyList<SourceSpan> SourceSpans
+    {
+        get => this.sourceSpans;
+        private set => SetField(ref this.sourceSpans, value);
+    }
 
     public string PreviewText
     {
@@ -226,6 +340,14 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         get => this.previewLineNumbers;
         private set => SetField(ref this.previewLineNumbers, value);
+    }
+
+    /// <summary>How many of the preview's lines do not look like <see cref="Pattern"/>, and what
+    /// happens to them; null when they all do.</summary>
+    public string? PreviewUnmatched
+    {
+        get => this.previewUnmatched;
+        private set => SetField(ref this.previewUnmatched, value);
     }
 
     /// <summary>Why there is no preview: the input does not fit the recipe. Applying would fail
@@ -441,6 +563,14 @@ public sealed class RecipeEditorViewModel : ObservableObject
     /// <summary>Puts <paramref name="recipe"/> in the fields without making it the saved state.</summary>
     private void LoadDraft(Recipe recipe)
     {
+        if (!recipe.IsReversible)
+            Reverse = false;
+
+        this.description = recipe.Description ?? "";
+        this.pattern = RecipeFieldText.ToDisplay(recipe.Pattern);
+        this.action = recipe.Action;
+        this.ignoreCase = recipe.IgnoreCase;
+        this.dropUnmatchedLines = recipe.DropUnmatchedLines;
         this.template = RecipeFieldText.ToDisplay(recipe.Template);
         this.escapeIndex = (int)recipe.Escape;
         this.separator = RecipeFieldText.ToDisplay(recipe.Separator);
@@ -449,8 +579,11 @@ public sealed class RecipeEditorViewModel : ObservableObject
         this.trimLines = recipe.TrimLines;
         this.skipBlankLines = recipe.SkipBlankLines;
 
-        foreach (string changed in new[] { nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
+        foreach (string changed in new[] { nameof(Action), nameof(Pattern), nameof(IgnoreCase), nameof(DropUnmatchedLines), nameof(Template), nameof(EscapeIndex), nameof(Separator), nameof(Open),
                      nameof(Close), nameof(TrimLines), nameof(SkipBlankLines), nameof(Description), nameof(IsModified) })
+            OnPropertyChanged(changed);
+
+        foreach (string changed in ActionProperties)
             OnPropertyChanged(changed);
 
         RefreshPreview();
@@ -468,22 +601,95 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private void RefreshPreview()
     {
         var output = new ArrayBufferWriter<byte>();
+        var unmatched = new List<int>();
         try
         {
-            RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None);
+            RecipeRunner.Run(CurrentRecipe, Direction, new MemoryByteSource(this.previewInput), output, CancellationToken.None, unmatched);
         }
         catch (TransformException ex)
         {
             PreviewProblem = ex.Message;
+            PreviewUnmatched = null;
+            ShowUnmatched([]);
             PreviewText = "";
             PreviewLineNumbers = "";
             return;
         }
 
         PreviewProblem = null;
-        string text = Encoding.UTF8.GetString(output.WrittenSpan);
+        ShowUnmatched(unmatched);
+        PreviewUnmatched = unmatched.Count == 0
+            ? null
+            : $"{unmatched.Count:N0} {(unmatched.Count == 1 ? "line doesn’t" : "lines don’t")} match, {(DropUnmatchedLines ? "dropped" : "left as is")}";
+        string text = ShownLines(output.WrittenSpan);
         PreviewText = text.Length > PreviewOutputChars ? text[..PreviewOutputChars] + "\n…" : text;
         PreviewLineNumbers = LineNumbers(PreviewText);
+    }
+
+    /// <summary>The text with a break only where the runner ends a line, at <c>\n</c>. A text block
+    /// also breaks at the characters replaced here, which would put the line numbers and dots beside
+    /// the wrong lines from there down.</summary>
+    private static string ShownLines(ReadOnlySpan<byte> utf8)
+    {
+        var shown = new StringBuilder(Encoding.UTF8.GetString(utf8)).Replace("\r\n", "\n");
+        foreach (char alsoBreaks in "\r\v\f\u0085\u2028\u2029")
+            shown.Replace(alsoBreaks, ' ');
+
+        return shown.ToString();
+    }
+
+    private void ShowUnmatched(List<int> lines)
+    {
+        // The same lines as before leave the text alone, which keeps what is selected in it.
+        string marks = Marks(lines);
+        if (marks == SourceMarks)
+            return;
+
+        SourceMarks = marks;
+        SourceSpans = Spans(SourceText, lines);
+    }
+
+    private static List<SourceSpan> Spans(string text, List<int> unmatchedLines)
+    {
+        var spans = new List<SourceSpan>();
+        int spanStart = 0, lineStart = 0, next = 0;
+        bool spanUnmatched = false;
+        for (int line = 1; lineStart < text.Length; line++)
+        {
+            bool unmatched = next < unmatchedLines.Count && unmatchedLines[next] == line;
+            if (unmatched)
+                next++;
+
+            if (unmatched != spanUnmatched)
+            {
+                if (lineStart > spanStart)
+                    spans.Add(new SourceSpan(text[spanStart..lineStart], spanUnmatched));
+
+                spanStart = lineStart;
+                spanUnmatched = unmatched;
+            }
+
+            int newline = text.IndexOf('\n', lineStart);
+            lineStart = newline < 0 ? text.Length : newline + 1;
+        }
+
+        if (spanStart < text.Length)
+            spans.Add(new SourceSpan(text[spanStart..], spanUnmatched));
+
+        return spans;
+    }
+
+    private static string Marks(List<int> lines)
+    {
+        var marks = new StringBuilder();
+        int at = 1;
+        foreach (int line in lines)
+        {
+            marks.Append('\n', line - at).Append('●');
+            at = line;
+        }
+
+        return marks.ToString();
     }
 
     private static string LineNumbers(string text)

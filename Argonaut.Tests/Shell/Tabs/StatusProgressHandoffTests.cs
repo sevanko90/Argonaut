@@ -7,6 +7,7 @@ using Argonaut.Engine.Progress;
 using Argonaut.Engine.Search;
 using Argonaut.Engine.Settings;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
@@ -16,7 +17,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// Regression: the finished status line reverted from the document's real total ("N tokens")
@@ -97,7 +98,7 @@ public sealed class StatusProgressHandoffTests : IDisposable
         var document = new FakeDocument { FilePath = path, StatusDetail = "12,345 tokens indexed so far" };
 
         IProgressReporter? reporter = null;
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
         {
             reporter = r;
             return Task.FromResult<IDocumentViewModel>(document);
@@ -129,7 +130,7 @@ public sealed class StatusProgressHandoffTests : IDisposable
         var board = new ProgressBoard(TimeProvider.System);
 
         IProgressReporter? reporter = null;
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
         {
             reporter = r;
             return Task.FromResult<IDocumentViewModel>(document);

@@ -17,7 +17,7 @@ namespace Argonaut.Features.Json.Diff;
 
 /// <summary>
 /// The diff document: owns a <see cref="JsonDiffSession"/> internally, which keeps
-/// MainWindowViewModel's single-CurrentDocument invariant intact - the shell treats a diff
+/// DocumentTabViewModel's single-CurrentDocument invariant intact - the shell treats a diff
 /// exactly like any other document. Entered explicitly ("Compare with…"), never via
 /// FileTypeDetector, so it claims no FileKind and the view switcher doesn't offer it; switching
 /// away disposes it via the normal outgoing-document path.

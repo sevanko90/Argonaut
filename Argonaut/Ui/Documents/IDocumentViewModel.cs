@@ -15,11 +15,11 @@ namespace Argonaut.Ui.Documents;
 /// The shell builds the line around it: the document's location before it, and facts about the
 /// input itself (its line endings) beside it.
 ///
-/// Lifetime contract: instances are created and loaded by MainWindowViewModel, which owns
+/// Lifetime contract: instances are created and loaded by DocumentTabViewModel, which owns
 /// disposal. It disposes any instance that never becomes CurrentDocument (a stale open
 /// superseded by a newer request, or a failed load), and it disposes the outgoing document
 /// when CurrentDocument changes - crucially, before the swap, not after (see
-/// MainWindowViewModel.SetCurrentDocument).
+/// DocumentTabViewModel.SetCurrentDocument).
 ///
 /// Disposing before the swap matters because setting CurrentDocument makes Avalonia tear down
 /// the outgoing view, and that teardown enumerates the old ListBox's whole-file, mmap-backed

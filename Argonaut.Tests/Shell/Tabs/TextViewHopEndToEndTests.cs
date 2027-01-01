@@ -8,9 +8,10 @@ using Argonaut.Features.Json;
 using Argonaut.Features.Json.ArrayTable;
 using Argonaut.Features.Raw;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Support;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>A switch to the text view and back through the real view models the catalog builds -
 /// no fakes between the shell and the documents.</summary>
@@ -27,7 +28,7 @@ public sealed class TextViewHopEndToEndTests
         string path = Path.Combine(Path.GetTempPath(), $"hop-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, json);
 
-        var shell = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
         try
         {
             await shell.OpenPathAsync(path);
@@ -63,7 +64,7 @@ public sealed class TextViewHopEndToEndTests
     public async Task ADocumentsRequests_ReachOnlyTheShellThatLoadedIt()
     {
         byte[] json = Encoding.UTF8.GetBytes("""{"items": [1, 2, 3]}""");
-        MainWindowViewModel Shell() => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        DocumentTabViewModel Shell() => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
         var asked = Shell();
         var other = Shell();
         try
@@ -108,7 +109,7 @@ public sealed class TextViewHopEndToEndTests
         // Switching back from Hex starts the shell's line-ending count, which close cancels but does
         // not join; a fake keeps that background read of the file from racing the delete below on
         // Windows.
-        var shell = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             lineEndings: new FakeLineEndingDetector());
         try
         {

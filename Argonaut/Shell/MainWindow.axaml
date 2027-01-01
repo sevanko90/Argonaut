@@ -7,6 +7,7 @@
         x:DataType="shell:MainWindowViewModel"
         xmlns:requests="clr-namespace:Argonaut.Features.Requests"
         xmlns:shell="clr-namespace:Argonaut.Shell"
+        xmlns:tabs="clr-namespace:Argonaut.Shell.Tabs"
         xmlns:find="clr-namespace:Argonaut.Ui.Find"
         xmlns:json="clr-namespace:Argonaut.Features.Json"
         xmlns:arrayTable="clr-namespace:Argonaut.Features.Json.ArrayTable"
@@ -20,7 +21,7 @@
         xmlns:documents="clr-namespace:Argonaut.Ui.Documents"
         xmlns:hex="clr-namespace:Argonaut.Features.Hex"
         xmlns:images="clr-namespace:Argonaut.Features.Images"
-        Title="{Binding Title}"
+        Title="{Binding ActiveTab.Title}"
         Background="{DynamicResource AppPanelBackgroundBrush}"
         Width="1000" Height="700">
 
@@ -117,7 +118,8 @@
         </documents:FreshViewTemplate>
     </Window.DataTemplates>
 
-    <Grid>
+    <!-- Everything in the window is about the tab on show. -->
+    <Grid DataContext="{Binding ActiveTab}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -362,7 +364,7 @@
                                          IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}" />
 
             <TextBlock Grid.Row="2"
-                       Text="{x:Static shell:MainWindowViewModel.AwaitingResponseText}"
+                       Text="{x:Static tabs:DocumentTabViewModel.AwaitingResponseText}"
                        IsVisible="{Binding IsAwaitingResponse}"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Center"

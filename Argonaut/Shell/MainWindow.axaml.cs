@@ -23,6 +23,7 @@ using Argonaut.Features.Json.Schema;
 using Argonaut.Shell.CommandLine;
 using Argonaut.Shell.Dialogs;
 using Argonaut.Shell.Launching;
+using Argonaut.Shell.Tabs;
 using Argonaut.Ui.Launching;
 using Argonaut.Shell.Updates;
 using Argonaut.Ui.Clipboard;
@@ -41,12 +42,16 @@ namespace Argonaut.Shell;
 /// drag-and-drop), the file picker and replace-confirmation dialog (both need the window),
 /// the toast overlay, and the Avalonia-specific reactions to the view model's theme mode
 /// (theme variant, toggle icon, tooltip). All file-open/close and status logic lives in the
-/// view model.
+/// tab (<see cref="DocumentTabViewModel"/>).
 /// </summary>
 public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel viewModel;
-    private readonly UpdateService updateService;
+
+    /// <summary>The tab on show, which the toolbar, the shortcuts and everything opened act on.</summary>
+    private DocumentTabViewModel Tab => viewModel.ActiveTab;
+
+    private readonly UpdateService? updateService;
     private readonly ISettingsStore settings;
     private readonly IDiagnosticLog log;
     private readonly IFilePicker filePicker;
@@ -82,11 +87,12 @@ public partial class MainWindow : Window
     /// <param name="launcher">Opens folders and links - About, Notices and the views' value hints;
     /// null takes this build's own
     /// (see <see cref="SystemLaunchers.ForThisBuild"/>).</param>
+    /// <param name="updates">Checks for and installs new versions; null never does.</param>
     public MainWindow(ISettingsStore settings, JsonSchemaCatalog schemaCatalog, IDiagnosticLog log, Action? openLogFolder = null,
         IConfigLocationSource? configLocations = null, IRecipeStore? recipes = null, ISystemLauncher? launcher = null,
         ISettingsSealer? settingsSealer = null, IFileAccess? fileAccess = null, ResponseDownloader? responseDownloader = null,
         ResponseStore? responseStore = null, IOriginExporter? exporter = null, IStructDefinitionStore? structDefinitions = null,
-        DecodedFileStore? decodedFiles = null)
+        DecodedFileStore? decodedFiles = null, UpdateService? updates = null)
     {
         InitializeComponent();
 
@@ -112,8 +118,8 @@ public partial class MainWindow : Window
         this.launcher = launcher ?? SystemLaunchers.ForThisBuild();
         OpenLogFolderButton.IsVisible = openLogFolder is not null;
         updateSettings = settings.Get<UpdateSettings>();
-        updateService = new UpdateService(updateSettings);
-        viewModel = new MainWindowViewModel(settings, schemaCatalog,
+        updateService = updates;
+        var tab = new DocumentTabViewModel(settings, schemaCatalog,
             message => ConfirmDialog.Show(this, message),
             readClipboardBytes: ReadClipboardBytesAsync,
             pickSaveDestination: PickSaveDestinationAsync,
@@ -133,14 +139,25 @@ public partial class MainWindow : Window
             recipes: recipes,
             structDefinitions: structDefinitions,
             launcher: this.launcher);
+        viewModel = new MainWindowViewModel(settings, tab);
         DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        viewModel.FindStatusChanged += status => FindBarControl.SetStatus(status);
-        viewModel.FindBarResetRequested += () => FindBarControl.Reset();
+        Tab.PropertyChanged += OnTabPropertyChanged;
+        Tab.FindStatusChanged += status => FindBarControl.SetStatus(status);
+        Tab.FindBarResetRequested += () => FindBarControl.Reset();
 
         ToastService.Requested += ShowToast;
         ToastService.ActionRequested += ShowToast;
-        viewModel.Progress.WorkStarted += (_, _) => StartProgressTicks();
+        var progress = Tab.Progress;
+        progress.WorkStarted += OnWorkStarted;
+
+        // Both outlive the window, and would go on calling it.
+        Closed += (_, _) =>
+        {
+            ToastService.Requested -= ShowToast;
+            ToastService.ActionRequested -= ShowToast;
+            progress.WorkStarted -= OnWorkStarted;
+        };
 
         // The platform's own modifier, so the menu shows the shortcut the key handler honours.
         // Reached through the button rather than by name: a control named inside a flyout is not
@@ -152,29 +169,29 @@ public partial class MainWindow : Window
         }
 
         EmptyState.ChooseFileRequested += async (_, _) => await BrowseForFile();
-        EmptyState.PasteRequested += async (_, _) => await viewModel.PasteAsync();
-        EmptyState.NewDocumentRequested += async (_, _) => await viewModel.NewDocumentAsync();
-        EmptyState.NewRequestRequested += async (_, _) => await viewModel.NewRequestAsync();
-        EmptyState.SetPasteAvailable(viewModel.CanPaste);
-        EmptyState.OpenSavedSourceRequested += (_, id) => viewModel.OpenSavedSource(id);
-        EmptyState.ClearRecentRequested += (_, _) => viewModel.ClearRecentSources();
-        EmptyState.ClearKeptResponsesRequested += (_, _) => viewModel.ClearKeptResponses();
-        EmptyState.SetHasKeptResponses(viewModel.HasKeptResponses);
-        EmptyState.TogglePinRequested += (_, id) => viewModel.TogglePin(id);
-        EmptyState.RenameRequested += (_, rename) => viewModel.RenameSavedSource(rename.Id, rename.Name);
-        EmptyState.RemoveRequested += (_, id) => viewModel.RemoveSavedSource(id);
-        EmptyState.SaveResponseRequested += async (_, id) => await viewModel.SaveResponseAsAsync(id);
-        EmptyState.RevealRequested += (_, id) => viewModel.RevealSavedSource(id);
-        EmptyState.LocationsRequested += (_, _) => EmptyState.SetLocations(viewModel.GetConfigLocations());
+        EmptyState.PasteRequested += async (_, _) => await Tab.PasteAsync();
+        EmptyState.NewDocumentRequested += async (_, _) => await Tab.NewDocumentAsync();
+        EmptyState.NewRequestRequested += async (_, _) => await Tab.NewRequestAsync();
+        EmptyState.SetPasteAvailable(Tab.CanPaste);
+        EmptyState.OpenSavedSourceRequested += (_, id) => Tab.OpenSavedSource(id);
+        EmptyState.ClearRecentRequested += (_, _) => Tab.ClearRecentSources();
+        EmptyState.ClearKeptResponsesRequested += (_, _) => Tab.ClearKeptResponses();
+        EmptyState.SetHasKeptResponses(Tab.HasKeptResponses);
+        EmptyState.TogglePinRequested += (_, id) => Tab.TogglePin(id);
+        EmptyState.RenameRequested += (_, rename) => Tab.RenameSavedSource(rename.Id, rename.Name);
+        EmptyState.RemoveRequested += (_, id) => Tab.RemoveSavedSource(id);
+        EmptyState.SaveResponseRequested += async (_, id) => await Tab.SaveResponseAsAsync(id);
+        EmptyState.RevealRequested += (_, id) => Tab.RevealSavedSource(id);
+        EmptyState.LocationsRequested += (_, _) => EmptyState.SetLocations(Tab.GetConfigLocations());
         EmptyState.BrowseFromFolderRequested += async (_, folder) => await BrowseForFile(folder);
-        EmptyState.SetLocations(viewModel.GetConfigLocations());
-        EmptyState.SetPinned(viewModel.PinnedSources);
-        EmptyState.SetRecent(viewModel.RecentSources);
+        EmptyState.SetLocations(Tab.GetConfigLocations());
+        EmptyState.SetPinned(Tab.PinnedSources);
+        EmptyState.SetRecent(Tab.RecentSources);
 
         ApplyThemeMode(viewModel.ThemeMode);
         ApplyContentFontMode(viewModel.ContentFontMode);
 
-        FindBarControl.FindRequested += (term, direction) => _ = viewModel.FindAsync(term, direction);
+        FindBarControl.FindRequested += (term, direction) => _ = Tab.FindAsync(term, direction);
         FindBarControl.ResetRequested += CloseFindBar;
 
         DragDrop.SetAllowDrop(this, true);
@@ -198,7 +215,7 @@ public partial class MainWindow : Window
     /// better (Windows can report an HGLOBAL's size before copying it; X11's INCR protocol and
     /// Wayland's file descriptor are genuinely incremental) disagree with each other enough that
     /// three native backends would be needed to exploit it, for a case the size cap already
-    /// bounds. See MainWindowViewModel.PasteAsync.
+    /// bounds. See DocumentTabViewModel.PasteAsync.
     /// </summary>
     private async Task<byte[]?> ReadClipboardBytesAsync()
     {
@@ -331,20 +348,24 @@ public partial class MainWindow : Window
 
         if (e.PropertyName is null or nameof(MainWindowViewModel.ContentFontMode))
             ApplyContentFontMode(viewModel.ContentFontMode);
-        if (e.PropertyName is nameof(MainWindowViewModel.CanChooseContentFont))
+    }
+
+    private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(DocumentTabViewModel.CanChooseContentFont))
             ShowContentFontTip(viewModel.ContentFontMode);
 
-        if (e.PropertyName is null or nameof(MainWindowViewModel.RecentSources))
-            EmptyState.SetRecent(viewModel.RecentSources);
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.RecentSources))
+            EmptyState.SetRecent(Tab.RecentSources);
 
-        if (e.PropertyName is null or nameof(MainWindowViewModel.PinnedSources))
-            EmptyState.SetPinned(viewModel.PinnedSources);
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.PinnedSources))
+            EmptyState.SetPinned(Tab.PinnedSources);
 
-        if (e.PropertyName is null or nameof(MainWindowViewModel.HasKeptResponses))
-            EmptyState.SetHasKeptResponses(viewModel.HasKeptResponses);
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.HasKeptResponses))
+            EmptyState.SetHasKeptResponses(Tab.HasKeptResponses);
 
 #if DEBUG
-        if (e.PropertyName is null or nameof(MainWindowViewModel.CurrentDocument))
+        if (e.PropertyName is null or nameof(DocumentTabViewModel.CurrentDocument))
             DetachInternalsInspector();
 #endif
     }
@@ -372,7 +393,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            await viewModel.OpenStartupAsync(startup);
+            await Tab.OpenStartupAsync(startup);
         }
         catch (Exception ex)
         {
@@ -398,15 +419,15 @@ public partial class MainWindow : Window
     }
 
     /// <param name="second">A second command-line path (e.g. `argonaut a.json b.json`), or
-    /// null for the single-file case. See <see cref="MainWindowViewModel.OpenPathsAsync"/> for
+    /// null for the single-file case. See <see cref="DocumentTabViewModel.OpenPathsAsync"/> for
     /// how the pair decides between diff mode and opening <paramref name="first"/> alone.</param>
     public async Task OpenInitialFileAsync(string? first, string? second = null)
     {
         log.Write($"OpenInitialFileAsync: first={first}, second={second}");
         try
         {
-            await viewModel.OpenPathsAsync(first, second);
-            log.Write($"OpenInitialFileAsync completed, currentFilePath={viewModel.FilePath ?? "<null>"}");
+            await Tab.OpenPathsAsync(first, second);
+            log.Write($"OpenInitialFileAsync completed, currentFilePath={Tab.FilePath ?? "<null>"}");
         }
         catch (Exception ex)
         {
@@ -437,7 +458,7 @@ public partial class MainWindow : Window
         // A new request, as a browser's address bar is reached: with a document open it asks first.
         if (e.Key == Key.L && cmdOrCtrl)
         {
-            _ = viewModel.NewRequestAsync();
+            _ = Tab.NewRequestAsync();
             e.Handled = true;
         }
     }
@@ -448,9 +469,9 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.S && cmdOrCtrl)
         {
-            if (viewModel.IsSaveAvailable)
+            if (Tab.IsSaveAvailable)
             {
-                _ = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? viewModel.SaveAsAsync() : viewModel.SaveAsync();
+                _ = (e.KeyModifiers & KeyModifiers.Shift) != 0 ? Tab.SaveAsAsync() : Tab.SaveAsync();
                 e.Handled = true;
             }
 
@@ -459,7 +480,7 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.F && cmdOrCtrl)
         {
-            if (viewModel.IsFileOpen)
+            if (Tab.IsFileOpen)
             {
                 FindBarControl.FocusTerm();
                 e.Handled = true;
@@ -471,7 +492,7 @@ public partial class MainWindow : Window
         // Always available: with a document open it asks first, as opening a file does.
         if (e.Key == Key.N && cmdOrCtrl)
         {
-            _ = viewModel.NewDocumentAsync();
+            _ = Tab.NewDocumentAsync();
             e.Handled = true;
             return;
         }
@@ -481,10 +502,10 @@ public partial class MainWindow : Window
         // request pane open it means "paste into the URL or the body" - never "replace what is
         // here". The empty state's button is the affordance that always works. Text input wins
         // even on the empty state: a focused text box (renaming a saved source) takes the paste.
-        if (e.Key == Key.V && cmdOrCtrl && viewModel.CanPasteAsNewDocument
+        if (e.Key == Key.V && cmdOrCtrl && Tab.CanPasteAsNewDocument
             && !TakesTypedText(FocusManager?.GetFocusedElement()))
         {
-            _ = viewModel.PasteAsync();
+            _ = Tab.PasteAsync();
             e.Handled = true;
             return;
         }
@@ -500,13 +521,13 @@ public partial class MainWindow : Window
         }
 #endif
 
-        if (e.Key == Key.Escape && viewModel.IsFileOpen)
+        if (e.Key == Key.Escape && Tab.IsFileOpen)
         {
             // Escape is the way out of the raw editor's edit mode, and this handler tunnels -
             // it sees the key before the surface does. Dismissing the find bar also pulls focus
             // back to the content area, so handling it here while the user is typing would end
             // the edit session's focus as well as its mode.
-            if (viewModel.CurrentDocument is Features.Raw.RawViewModel { IsEditing: true } editing)
+            if (Tab.CurrentDocument is Features.Raw.RawViewModel { IsEditing: true } editing)
             {
                 editing.SetEditing(false);
                 e.Handled = true;
@@ -523,7 +544,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if ((e.Key == Key.F3 || (e.Key == Key.G && cmdOrCtrl)) && viewModel.IsFileOpen)
+        if ((e.Key == Key.F3 || (e.Key == Key.G && cmdOrCtrl)) && Tab.IsFileOpen)
         {
             FindBarControl.RequestFind((e.KeyModifiers & KeyModifiers.Shift) != 0 ? -1 : 1);
             e.Handled = true;
@@ -540,7 +561,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowInternalsInspector()
     {
-        if (viewModel.CurrentDocument is not Features.Raw.RawViewModel raw)
+        if (Tab.CurrentDocument is not Features.Raw.RawViewModel raw)
         {
             ToastService.Show("Internals inspector: open a file in the raw viewer first.");
             return;
@@ -564,7 +585,7 @@ public partial class MainWindow : Window
 
     private void CloseFindBar()
     {
-        viewModel.StopFind();
+        Tab.StopFind();
         FindBarControl.Reset();
         ContentArea.Focus();
     }
@@ -617,7 +638,7 @@ public partial class MainWindow : Window
     }
 
     private void ShowContentFontTip(ContentFontMode mode)
-        => ToolTip.SetTip(FontToggleButton, !viewModel.CanChooseContentFont
+        => ToolTip.SetTip(FontToggleButton, !Tab.CanChooseContentFont
             ? "This view is always monospaced - the content font applies to the other views"
             : mode == ContentFontMode.SansSerif
                 ? "Content font: Sans-serif (click for Monospace)"
@@ -625,12 +646,12 @@ public partial class MainWindow : Window
 
     private async void OnCloseFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await viewModel.CloseFileAsync();
+        await Tab.CloseFileAsync();
     }
 
     private async void OnSaveFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await viewModel.SaveAsync();
+        await Tab.SaveAsync();
     }
 
     /// <summary>
@@ -647,9 +668,9 @@ public partial class MainWindow : Window
             {
                 Header = name,
                 ToggleType = MenuItemToggleType.Radio,
-                IsChecked = viewModel.SavedLineEnding == style,
+                IsChecked = Tab.SavedLineEnding == style,
             };
-            item.Click += (_, _) => viewModel.ConvertLineEndings(style);
+            item.Click += (_, _) => Tab.ConvertLineEndings(style);
             menu.Items.Add(item);
         }
 
@@ -658,7 +679,7 @@ public partial class MainWindow : Window
 
     private async void OnSaveFileAs(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await viewModel.SaveAsAsync();
+        await Tab.SaveAsAsync();
     }
 
     /// <summary>
@@ -707,14 +728,14 @@ public partial class MainWindow : Window
         if (e.Cancel || this.closeAgreed)
             return;
 
-        if (viewModel.IsSaving)
+        if (Tab.IsSaving)
         {
             e.Cancel = true;
             ToastService.Show("Wait for the save to finish.");
             return;
         }
 
-        if (!viewModel.HasUnsavedChanges)
+        if (!Tab.HasUnsavedChanges)
             return;
 
         e.Cancel = true;
@@ -723,7 +744,7 @@ public partial class MainWindow : Window
 
     private async Task CloseAfterResolvingUnsavedChangesAsync()
     {
-        if (!await viewModel.ResolveUnsavedChangesAsync("quitting"))
+        if (!await Tab.ResolveUnsavedChangesAsync("quitting"))
             return;
 
         this.closeAgreed = true;
@@ -731,10 +752,10 @@ public partial class MainWindow : Window
     }
 
     private void OnToggleEscaped(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = viewModel.ToggleEscapedAsync();
+        => _ = Tab.ToggleEscapedAsync();
 
     private void OnOpenWholeFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-        => _ = viewModel.OpenWholeFileAsync();
+        => _ = Tab.OpenWholeFileAsync();
 
     private async void OnShowAbout(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
@@ -748,15 +769,15 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task CheckForUpdatesOnStartupAsync()
     {
-        if (!updateService.IsInstalled || !updateService.ShouldCheckOnStartup())
+        if (updateService is not { IsInstalled: true } updates || !updates.ShouldCheckOnStartup())
             return;
 
-        updateService.RecordStartupCheck();
+        updates.RecordStartupCheck();
 
         UpdateInfo? info;
         try
         {
-            info = await updateService.CheckForUpdatesAsync();
+            info = await updates.CheckForUpdatesAsync();
         }
         catch
         {
@@ -764,12 +785,12 @@ public partial class MainWindow : Window
         }
 
         if (info is not null)
-            await OfferUpdateAsync(info);
+            await OfferUpdateAsync(updates, info);
     }
 
     private async void OnCheckForUpdates(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        if (!updateService.IsInstalled)
+        if (updateService is not { IsInstalled: true } updates)
         {
             ToastService.Show("Auto-update isn't available for this build");
             return;
@@ -778,7 +799,7 @@ public partial class MainWindow : Window
         UpdateInfo? info;
         try
         {
-            info = await updateService.CheckForUpdatesAsync();
+            info = await updates.CheckForUpdatesAsync();
         }
         catch (Exception ex)
         {
@@ -792,7 +813,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        await OfferUpdateAsync(info);
+        await OfferUpdateAsync(updates, info);
     }
 
     /// <summary>
@@ -800,7 +821,7 @@ public partial class MainWindow : Window
     /// manual toolbar button. Declining either prompt just leaves the update for next time
     /// (re-offered on the next check) rather than tracking a separate "staged" state.
     /// </summary>
-    private async Task OfferUpdateAsync(UpdateInfo info)
+    private async Task OfferUpdateAsync(UpdateService updates, UpdateInfo info)
     {
         string version = info.TargetFullRelease.Version.ToString();
 
@@ -811,7 +832,7 @@ public partial class MainWindow : Window
 
         try
         {
-            await updateService.DownloadUpdatesAsync(
+            await updates.DownloadUpdatesAsync(
                 info, progress => ToastService.Show($"Downloading update... {progress}%"));
         }
         catch (Exception ex)
@@ -822,11 +843,11 @@ public partial class MainWindow : Window
 
         bool restart = await ConfirmDialog.Show(
             this, $"Update downloaded (v{version}). Restart Argonaut now to apply it?", "Restart");
-        if (restart && await viewModel.ResolveUnsavedChangesAsync("restarting"))
+        if (restart && await Tab.ResolveUnsavedChangesAsync("restarting"))
         {
             // Velopack ends the process without the app's Exit, which is where settings are saved.
             settings.Save();
-            updateService.ApplyUpdatesAndRestart(info);
+            updates.ApplyUpdatesAndRestart(info);
         }
     }
 
@@ -837,7 +858,7 @@ public partial class MainWindow : Window
 
     private void OnJumpToFailureLine(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        _ = viewModel.JumpToRawOffsetAsync(viewModel.CurrentDocument?.IndexFailure?.ByteOffset ?? 0);
+        _ = Tab.JumpToRawOffsetAsync(Tab.CurrentDocument?.IndexFailure?.ByteOffset ?? 0);
     }
 
     private void OnDragOver(object? sender, DragEventArgs e)
@@ -851,7 +872,7 @@ public partial class MainWindow : Window
         if (path is null)
             return;
 
-        await viewModel.OpenPathAsync(path);
+        await Tab.OpenPathAsync(path);
     }
 
     private static string? GetDroppedFilePath(DragEventArgs e)
@@ -867,7 +888,7 @@ public partial class MainWindow : Window
         if (path is null)
             return;
 
-        await viewModel.CompareWithAsync(path);
+        await Tab.CompareWithAsync(path);
     }
 
     /// <param name="startFolder">Where the picker opens, or null for the platform's default.</param>
@@ -877,10 +898,12 @@ public partial class MainWindow : Window
         if (path is null)
             return;
 
-        await viewModel.OpenPathAsync(path);
+        await Tab.OpenPathAsync(path);
     }
 
     private DispatcherTimer? progressTimer;
+
+    private void OnWorkStarted(object? sender, ProgressEntry e) => StartProgressTicks();
 
     /// <summary>
     /// Drives the progress board's show/hide rules while it has anything to decide - pending,
@@ -894,7 +917,7 @@ public partial class MainWindow : Window
 
     private void OnProgressTick(object? sender, EventArgs e)
     {
-        var board = viewModel.Progress;
+        var board = Tab.Progress;
         board.Tick();
         if (!board.HasWork)
             progressTimer!.Stop();
@@ -937,7 +960,7 @@ public partial class MainWindow : Window
         toastAction = null;
     }
 
-    private void OnNewRequest(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _ = viewModel.NewRequestAsync();
+    private void OnNewRequest(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _ = Tab.NewRequestAsync();
 
     private void OnToastActionClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

@@ -23,7 +23,7 @@ it in (see "Saving" in architecture.md).
   installs a new file, so Finder tags, quarantine and ACLs are lost today (`MacFileReplacer` keeps
   only the mode bits and adds `F_FULLFSYNC`). Needs native interop (Objective-C runtime calls or a
   small shim), the `com.apple.security.files.user-selected.read-write` entitlement, and recent-file
-  bookmarks created without the read-only option. Plugs in where `MainWindowViewModel` chooses its
+  bookmarks created without the read-only option. Plugs in where `DocumentTabViewModel` chooses its
   `IFileReplacer`; `Stage` already takes the destination `IByteOrigin` so a security-scoped grant
   can travel with it, but Save As builds a `FileByteOrigin` from the picked path and would have to
   carry the picker's grant instead. It must meet the rules in architecture.md.

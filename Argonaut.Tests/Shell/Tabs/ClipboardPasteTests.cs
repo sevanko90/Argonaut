@@ -5,11 +5,12 @@ using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
 using Argonaut.Engine.Indexing;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
 using Argonaut.Ui.ViewModels;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// Opening the clipboard as a document. The clipboard itself is a delegate on the view model, so
@@ -18,11 +19,11 @@ namespace Argonaut.Tests.Shell;
 /// </summary>
 public class ClipboardPasteTests
 {
-    private static MainWindowViewModel WithClipboard(string? text,
+    private static DocumentTabViewModel WithClipboard(string? text,
         Func<string, Task<bool>>? confirmReplace = null)
         => WithClipboardBytes(text is null ? null : Encoding.UTF8.GetBytes(text), confirmReplace);
 
-    private static MainWindowViewModel WithClipboardBytes(byte[]? bytes,
+    private static DocumentTabViewModel WithClipboardBytes(byte[]? bytes,
         Func<string, Task<bool>>? confirmReplace = null)
         => new(SettingsStore.InMemory(), TestSchemas.Catalog(), confirmReplace ?? (_ => Task.FromResult(true)),
             readClipboardBytes: () => Task.FromResult(bytes));
@@ -49,7 +50,7 @@ public class ClipboardPasteTests
     public async Task PastedContentIsDetectedByItsBytes(string text, FileTypeDetector.FileKind expected)
     {
         FileTypeDetector.FileKind? detected = null;
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(text)),
             documentLoader: (kind, origin, _) =>
             {
@@ -72,7 +73,7 @@ public class ClipboardPasteTests
 
         Assert.Equal(before, vm.RecentSources.Count);
 
-        static int vmRecentCount(MainWindowViewModel vm) => vm.RecentSources.Count;
+        static int vmRecentCount(DocumentTabViewModel vm) => vm.RecentSources.Count;
     }
 
     [Fact]
@@ -88,7 +89,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task NoClipboardReaderMeansPasteIsUnavailableRatherThanAnError()
     {
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
 
         Assert.False(vm.CanPaste);
         await vm.PasteAsync();
@@ -98,7 +99,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task AClipboardThatThrowsIsReportedRatherThanPropagated()
     {
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => throw new InvalidOperationException("no clipboard today"));
 
         await vm.PasteAsync();
@@ -108,12 +109,12 @@ public class ClipboardPasteTests
 
     /// <summary>
     /// Past the cap the paste is declined rather than spilled to a temp file - see
-    /// MainWindowViewModel.PasteAsync for why spilling would not help.
+    /// DocumentTabViewModel.PasteAsync for why spilling would not help.
     /// </summary>
     [Fact]
     public async Task APasteOverTheCapIsDeclined()
     {
-        var vm = WithClipboardBytes(new byte[MainWindowViewModel.MaxPasteBytes + 1]);
+        var vm = WithClipboardBytes(new byte[DocumentTabViewModel.MaxPasteBytes + 1]);
 
         await vm.PasteAsync();
 
@@ -129,7 +130,7 @@ public class ClipboardPasteTests
     {
         byte[] utf8 = Encoding.UTF8.GetBytes("{\"name\":\"caf\u00e9 na\u00efve \ud83d\ude80\"}");
         IByteOrigin? captured = null;
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult<byte[]?>(utf8),
             documentLoader: (_, origin, _) =>
             {
@@ -161,7 +162,7 @@ public class ClipboardPasteTests
         try
         {
             int asked = 0;
-            var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
+            var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
                 _ => { asked++; return Task.FromResult(false); },
                 readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes("{\"fromClipboard\":true}")),
                 documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new PasteDocument(origin)));

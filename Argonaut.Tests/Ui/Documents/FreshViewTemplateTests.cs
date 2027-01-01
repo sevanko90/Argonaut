@@ -1,6 +1,7 @@
 using Argonaut.Engine.Settings;
 using Argonaut.Features.Raw;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
 using Avalonia.Controls;
@@ -29,14 +30,14 @@ public class FreshViewTemplateTests
         File.WriteAllText(a, string.Concat(Enumerable.Range(0, 200).Select(i => $"alpha line {i}\n")));
         File.WriteAllText(b, string.Concat(Enumerable.Range(0, 200).Select(i => $"bravo line {i}\n")));
 
-        var shell = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
         var host = new ContentControl();
         // Recycling, as a XAML DataTemplate is; the wrapper is what keeps it from reusing a view.
         host.DataTemplates.Add(new FreshViewTemplate
         {
             Template = new FuncDataTemplate<RawViewModel>((_, _) => new RawView(), supportsRecycling: true),
         });
-        host.Bind(ContentControl.ContentProperty, new Binding(nameof(MainWindowViewModel.CurrentDocument)) { Source = shell });
+        host.Bind(ContentControl.ContentProperty, new Binding(nameof(DocumentTabViewModel.CurrentDocument)) { Source = shell });
         var window = new Window { Width = 900, Height = 600, Content = host };
         window.Show();
 

@@ -11,7 +11,7 @@ described below, which you can turn off.
 
 **Checking for updates**
 :   The installed Windows and macOS versions ask GitHub whether there is a newer release when they
-    start, at most once a day. Like any web request, this shows GitHub your IP address. Nothing
+    start, at most once a day, and if there is, for its release notes. Like any web request, this shows GitHub your IP address. Nothing
     about you or your files is added to it. An update is downloaded only after you agree to it.
     To turn the check off, open the About box and clear **Automatically check for updates**. The
     Linux version and the portable zips don't check.

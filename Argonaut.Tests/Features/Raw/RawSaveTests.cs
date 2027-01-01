@@ -3,6 +3,7 @@ using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Saving;
 using Argonaut.Engine.Selection;
 using Argonaut.Features.Raw;
+using Argonaut.Features.Json.Checking;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
 using static Argonaut.Tests.Support.HeadlessUi;
@@ -245,6 +246,64 @@ public sealed class RawSaveTests : IDisposable
         {
             vm.Dispose();
         }
+    }
+
+    /// <summary>A JSON document too large to check as it is typed. Its language is worked out from
+    /// its first bytes whenever the check is asked for again - as it is when a save ends, and the
+    /// mapping those bytes come from may be gone by then.</summary>
+    private static async Task<RawViewModel> EditedLargeJsonAsync(IByteOrigin origin)
+    {
+        var vm = new RawViewModel(new RawViewSettings(), syntaxCheckers: [new JsonSyntaxChecker()]) { MaxLiveCheckBytes = 4 };
+        await vm.LoadAsync(origin);
+        await vm.IndexingTask;
+        vm.SetEditing(true);
+        Assert.True(vm.TypeText(" "));
+        Assert.True(vm.OffersSyntaxCheck);
+        return vm;
+    }
+
+    [Fact]
+    public async Task ADocumentTooLargeToCheckLive_IsSaved_AndCanBeEditedAndSavedAgain()
+    {
+        string path = WriteFile("[1, 2, 3]", "doc.json");
+        var origin = new FileByteOrigin(path);
+        using var vm = await EditedLargeJsonAsync(origin);
+
+        foreach (string expected in new[] { " [1, 2, 3]", "  [1, 2, 3]" })
+        {
+            var result = await vm.SaveAsync(origin, SiblingFileReplacer.ForCurrentPlatform(), progress: null, CancellationToken.None);
+
+            Assert.Equal(DocumentSaveOutcome.Saved, result.Outcome);
+            Assert.Equal(expected, File.ReadAllText(path));
+            Assert.False(vm.IsDirty);
+            await WaitUntilAsync(() => vm.IsEditing && vm.OffersSyntaxCheck);
+            Assert.True(vm.TypeText(" "));
+        }
+    }
+
+    [Fact]
+    public async Task ADocumentTooLargeToCheckLive_SaysWhereItsContentIs_WhenACommitLosesTheFile()
+    {
+        string path = WriteFile("[1, 2, 3]", "doc.json");
+        var origin = new FileByteOrigin(path);
+        using var vm = await EditedLargeJsonAsync(origin);
+
+        var result = await vm.SaveAsync(origin, new FailingCommitReplacer(beforeFailing: () => File.Delete(path)), progress: null, CancellationToken.None);
+
+        Assert.Equal(DocumentSaveOutcome.NotSavedAndDocumentLost, result.Outcome);
+        Assert.Contains(Assert.Single(Stages()), result.Message);
+    }
+
+    [Fact]
+    public async Task ADocumentTooLargeToCheckLive_OffersTheCheckAgain_AfterAFailedCommit()
+    {
+        var origin = new FileByteOrigin(WriteFile("[1, 2, 3]", "doc.json"));
+        using var vm = await EditedLargeJsonAsync(origin);
+
+        var result = await vm.SaveAsync(origin, new FailingCommitReplacer(), progress: null, CancellationToken.None);
+
+        Assert.Equal(DocumentSaveOutcome.NotSaved, result.Outcome);
+        Assert.True(vm.OffersSyntaxCheck);
     }
 
     [Fact]

@@ -41,6 +41,22 @@ turn the check off in the About box.
 
 The Linux build doesn't update itself yet: download the new zip from the releases page.
 
+## Uninstalling
+
+- **Windows:** Settings, **Apps**, **Installed apps**, then **Uninstall** beside Argonaut.
+- **macOS:** move Argonaut from Applications to the Bin.
+- **Linux:** delete the folder you unpacked.
+
+Your settings stay behind: the [privacy page](privacy.md#what-argonaut-keeps-on-your-computer) says
+where they are.
+
+## Code signing policy
+
+The macOS installer is signed and notarised. The Windows installer isn't signed yet, so Windows may
+warn that the publisher is unknown. The [code signing policy](code-signing-policy.md) explains how
+releases are built and how to check a download, and the [privacy page](privacy.md) what Argonaut
+sends and keeps.
+
 ## Building it yourself
 
 Argonaut is a .NET application. With the [.NET SDK](https://dotnet.microsoft.com/download)

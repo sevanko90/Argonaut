@@ -4,7 +4,10 @@ site_url: https://argonautviewer.com/
 repo_url: https://github.com/sevanko90/Argonaut
 repo_name: sevanko90/Argonaut
 edit_uri: edit/main/website/docs/
-copyright: Argonaut is free and open source under the MIT License.
+copyright: >-
+  Argonaut is free and open source under the MIT License.
+  <a href="https://argonautviewer.com/code-signing-policy/">Code signing policy</a> ·
+  <a href="https://argonautviewer.com/privacy/">Privacy</a>
 
 docs_dir: docs
 site_dir: build
@@ -67,6 +70,9 @@ nav:
       - Text transforms: features/transforms.md
       - Struct decoder: features/structs.md
   - Under the hood: under-the-hood.md
+  - Policies:
+      - Code signing policy: code-signing-policy.md
+      - Privacy: privacy.md
 
 markdown_extensions:
   - admonition

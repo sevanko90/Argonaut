@@ -488,8 +488,10 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
             OnPropertyChanged(nameof(CanSave));
             OnPropertyChanged(nameof(CanConvertLineEndings));
 
-            // The save stopped the check; one that left the edits open wants it back.
-            if (!value && !IsDisposed)
+            // The save stopped the check; one that left the edits open wants it back. One that did
+            // not has let go of the file they are read from: after a save that landed the check
+            // comes back with edit mode, over the file as saved (ReopenOver).
+            if (!value && !IsDisposed && this.fileBytes is { IsMapped: true })
                 RecheckSyntax();
         }
     }

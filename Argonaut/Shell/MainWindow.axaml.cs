@@ -909,10 +909,9 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task OfferUpdateAsync(UpdateService updates, UpdateInfo info)
     {
-        string version = info.TargetFullRelease.Version.ToString();
+        var version = UpdateService.OfferedVersion(info);
 
-        bool download = await ConfirmDialog.Show(
-            this, $"Update available (v{version}). Download and install now?", "Download");
+        bool download = await UpdateDialog.Offer(this, updates.InstalledVersion, version, updates.ReleaseNotes, launcher);
         if (!download)
             return;
 

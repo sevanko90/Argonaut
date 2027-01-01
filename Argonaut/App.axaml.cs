@@ -112,7 +112,8 @@ public partial class App : Application
                 OpenedCopies(),
                 structDefinitions,
                 new DecodedFileStore(AppDataPaths.UnescapedDirectory),
-                new UpdateService(settings.Get<UpdateSettings>()));
+                new UpdateService(settings.Get<UpdateSettings>(),
+                    new GitHubReleaseNotes(new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) })));
             mainWindow = window;
             desktop.MainWindow = window;
 

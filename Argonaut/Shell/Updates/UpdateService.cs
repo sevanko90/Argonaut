@@ -22,8 +22,9 @@ public sealed class UpdateService
     private readonly UpdateManager manager;
     private readonly UpdateSettings settings;
 
-    public UpdateService(UpdateSettings settings)
+    public UpdateService(UpdateSettings settings, IReleaseNotesSource releaseNotes)
     {
+        ReleaseNotes = releaseNotes;
         this.settings = settings;
         manager = new UpdateManager(new GithubSource(AppInfo.RepoUrl, accessToken: null, prerelease: false));
     }
@@ -33,6 +34,18 @@ public sealed class UpdateService
     /// Velopack-installed metadata) - there is nothing to check/apply updates against.
     /// </summary>
     public bool IsInstalled => manager.IsInstalled;
+
+    /// <summary>What to say a new version changed.</summary>
+    public IReleaseNotesSource ReleaseNotes { get; }
+
+    /// <summary>The version running now.</summary>
+    public Version InstalledVersion => manager.CurrentVersion?.Version is { } version ? ThreePart(version) : new Version();
+
+    public static Version OfferedVersion(UpdateInfo updateInfo) => ThreePart(updateInfo.TargetFullRelease.Version.Version);
+
+    /// <summary>Velopack's versions carry a fourth part, which a release's tag does not, and
+    /// <see cref="Version"/> orders 2.10.0.0 after 2.10.0.</summary>
+    private static Version ThreePart(Version version) => new(version.Major, version.Minor, version.Build);
 
     public Task<UpdateInfo?> CheckForUpdatesAsync() => manager.CheckForUpdatesAsync();
 

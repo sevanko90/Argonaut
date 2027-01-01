@@ -728,6 +728,8 @@ public partial class MainWindow : Window
                 ? "Content font: Sans-serif (click for Monospace)"
                 : "Content font: Monospace (click for Sans-serif)");
 
+    private void OnNewTab(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => viewModel.AddTab();
+
     private async void OnCloseFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         await viewModel.CloseTabAsync(Tab);

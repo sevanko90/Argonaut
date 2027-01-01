@@ -79,7 +79,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.True(Named<Control>("CompareFileButton").IsVisible);
         Assert.Equal("JSON", Switcher?.DisplayName);
         Assert.False(Named<Control>("TabStrip").IsVisible);
-        Assert.True(Named<Control>("CloseFileButton").IsVisible);
+        Assert.True(Named<Control>("CloseFileButton").IsEffectivelyVisible);
     }
 
     /// <summary>The switcher must follow the tab, and never write one tab's view - or none - into
@@ -92,7 +92,7 @@ public sealed class MainWindowTests : IDisposable
         var documents = (json.CurrentDocument, text.CurrentDocument);
         Assert.IsType<RawViewModel>(text.CurrentDocument);
         Assert.True(Named<Control>("TabStrip").IsVisible);
-        Assert.False(Named<Control>("CloseFileButton").IsVisible);
+        Assert.False(Named<Control>("CloseFileButton").IsEffectivelyVisible);
 
         // Neither an empty tab nor a comparison has a view to show in the switcher.
         ViewModel.AddTab();
@@ -115,6 +115,24 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(documents, (json.CurrentDocument, text.CurrentDocument));
         Assert.Equal(FileTypeDetector.FileKind.Json, json.SelectedView?.Kind);
         Assert.Equal(FileTypeDetector.FileKind.Unidentified, text.SelectedView?.Kind);
+    }
+
+    /// <summary>The strip has the button for a new tab, and is hidden with a single one.</summary>
+    [Fact]
+    public async Task WithOneDocumentOpen_TheToolbarOffersANewTab()
+    {
+        var button = Named<Button>("NewTabButton");
+        await PumpAsync();
+        Assert.False(button.IsEffectivelyVisible);
+
+        await OpenAsync("a.json", "{}");
+        Assert.True(button.IsEffectivelyVisible);
+
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await PumpAsync();
+        Assert.Equal(2, ViewModel.Tabs.Count);
+        Assert.True(ViewModel.ActiveTab.IsUnused);
+        Assert.False(button.IsEffectivelyVisible);
     }
 
     [Fact]

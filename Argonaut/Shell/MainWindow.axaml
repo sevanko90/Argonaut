@@ -177,25 +177,36 @@
                                    FontSize="13"
                                    FontWeight="SemiBold"
                                    VerticalAlignment="Center" />
-                        <Button Grid.Column="1"
-                                x:Name="CloseFileButton"
-                                Classes="tool"
-                                Click="OnCloseFile"
-                                MinHeight="0"
-                                Width="22" Height="22"
-                                Padding="0"
-                                Margin="6,0,0,0"
-                                HorizontalContentAlignment="Center"
-                                ToolTip.Tip="Close file">
-                            <!-- With the strip showing, each tab has its own. -->
-                            <Button.IsVisible>
+                        <!-- The strip has these for each tab, so they are here only while it is hidden. -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="6,0,0,0" Spacing="2">
+                            <StackPanel.IsVisible>
                                 <MultiBinding Converter="{x:Static BoolConverters.And}">
                                     <Binding Path="HasInput" />
                                     <Binding Path="!IsVisible" ElementName="TabStrip" />
                                 </MultiBinding>
-                            </Button.IsVisible>
-                            <icons:LucideIcon Data="{StaticResource Icon.Close}" Size="13" />
-                        </Button>
+                            </StackPanel.IsVisible>
+                            <Button x:Name="CloseFileButton"
+                                    Classes="tool"
+                                    Click="OnCloseFile"
+                                    MinHeight="0"
+                                    Width="22" Height="22"
+                                    Padding="0"
+                                    HorizontalContentAlignment="Center"
+                                    ToolTip.Tip="Close file">
+                                <icons:LucideIcon Data="{StaticResource Icon.Close}" Size="13" />
+                            </Button>
+                            <Button x:Name="NewTabButton"
+                                    Classes="tool"
+                                    Click="OnNewTab"
+                                    MinHeight="0"
+                                    Width="22" Height="22"
+                                    Padding="0"
+                                    HorizontalContentAlignment="Center"
+                                    AutomationProperties.Name="New tab"
+                                    ToolTip.Tip="New tab (Ctrl+T / Cmd+T)">
+                                <icons:LucideIcon Data="{StaticResource Icon.Add}" Size="14" />
+                            </Button>
+                        </StackPanel>
                         <!-- An excerpt's pill: which part of the file is open, rounded to stay short
                              (the tooltip and the flyout give it exactly), and the flyout that numbers
                              it or leaves it for the whole file. -->

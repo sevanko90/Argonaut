@@ -9,14 +9,16 @@ them). Keep this in sync when the ownership chain changes.
 - `MainWindow` (`Shell/MainWindow.axaml[.cs]`) is a thin view: window input (find shortcuts,
   drag/drop), file picker, replace-confirmation dialog, toast, and the theme-mode reaction
   (variant + toggle icon). No file-open/close or status logic.
-- `MainWindowViewModel` owns all shell state and the open/close lifecycle: `CurrentDocument`,
-  status line, title, toolbar visibility, saved sources, find controller, the view switcher
-  (`AvailableViews`/`SelectedView`), the failure banner (`IsFailureBannerVisible`), and the
-  theme / expand-depth / date-hint preferences.
+- `MainWindowViewModel` holds what belongs to the window: `ActiveTab`, the theme and the content
+  font.
+- `DocumentTabViewModel` (`Shell/Tabs`) is one open input and everything about it: the open/close
+  lifecycle, `CurrentDocument`, status line, title, toolbar visibility, saved sources, find
+  controller, the view switcher (`AvailableViews`/`SelectedView`) and the failure banner
+  (`IsFailureBannerVisible`). The window's content binds to the active tab.
 - `MainWindow.axaml` binds `ContentControl.Content="{Binding CurrentDocument}"`; implicit
   `DataTemplate`s map each document view model to its view (`JsonViewModel`→`JsonView`, etc.),
   including `IncompatibleViewModel`→`IncompatibleView`. `EmptyStateView` shows when `!IsFileOpen`.
-- File loading is injectable via `MainWindowViewModel.DocumentLoader`, shaped
+- File loading is injectable via `DocumentTabViewModel.DocumentLoader`, shaped
   `(FileKind, IByteOrigin, IProgressReporter)` (tests supply fakes; the real default is
   `DocumentViewCatalog.LoadAsync`). A loader is handed an **origin**, never a path or a source -
   see "Origins and sources" below.
@@ -138,7 +140,7 @@ them). Keep this in sync when the ownership chain changes.
   `CsvViewModel`, `RawViewModel`, `JsonDiffViewModel`, `JsonArrayTableViewModel`, and the
   placeholder `IncompatibleViewModel`.
 - The status bar is the shell's. A document supplies only `StatusDetail`, what its view has to
-  say (`1,234 rows`, `indexing…`, a failure); `MainWindowViewModel` puts the document's location
+  say (`1,234 rows`, `indexing…`, a failure); `DocumentTabViewModel` puts the document's location
   in front (`DocumentStatusLine.Compose`) and shows facts about the input beside it. Line endings
   are one: counted by the injected `ILineEndingDetector` (`Engine/Detection`) from the first 1 MB
   of each origin the shell adopts, so a view switch, which re-adopts the same origin, does not
@@ -206,9 +208,9 @@ them). Keep this in sync when the ownership chain changes.
   `FileKind → registration` map *derived* once at startup by probing each registration's
   throwaway instance with `CanHandleFileType` — not restated by hand. `Options` (JSON, NDJSON,
   XML, CSV, TSV, Raw text, Hex) drives the status-bar `ComboBox`; `LoadAsync` has the exact shape of
-  `MainWindowViewModel.DocumentLoader`, so it's both the production default and the same seam
+  `DocumentTabViewModel.DocumentLoader`, so it's both the production default and the same seam
   tests fake.
-- The switcher's `SelectedView` setter fires `MainWindowViewModel.SwitchViewAsync(kind)` when
+- The switcher's `SelectedView` setter fires `DocumentTabViewModel.SwitchViewAsync(kind)` when
   the user picks a different kind; it's naturally inert when code sets it to mirror the
   already-current kind (on open, or after a switch completes), because the shell always updates
   `currentKind` before reassigning `SelectedView`.
@@ -237,7 +239,7 @@ them). Keep this in sync when the ownership chain changes.
      means some of the file *is* valid, so the shell publishes the document with a warning
      banner (`IsFailureBannerVisible`) instead of discarding it.
 - Both rejection paths swap in `IncompatibleViewModel` (`Shell/IncompatibleViewModel.cs`) via
-  `MainWindowViewModel.ShowIncompatible`, which keeps `currentFilePath` set (so `IsFileOpen`,
+  `DocumentTabViewModel.ShowIncompatible`, which keeps `currentFilePath` set (so `IsFileOpen`,
   the switcher, and the close button all keep working) but never calls `FindController.Attach`
   — the caller already detached find before attempting the load, and the placeholder's
   `CreateSearchNavigator()` returns null (mirrored by `IsFindAvailable` hiding the find bar).
@@ -246,7 +248,7 @@ them). Keep this in sync when the ownership chain changes.
   outgoing-document dispose. The origin it was classified from is still adopted by the shell, so
   switching to a view that can read it re-opens the same input.
 - A *late* failure (the initial batch loaded clean, but a background scan later throws) is
-  caught the same way, via `MainWindowViewModel.OnDocumentPropertyChanged` watching
+  caught the same way, via `DocumentTabViewModel.OnDocumentPropertyChanged` watching
   `IndexFailure`: zero items swaps to the placeholder, some items just raises the banner.
 - `IsFailureBannerVisible`, `FailureLocationText`, and `CanJumpToFailureLocation` are all
   computed straight from `CurrentDocument?.IndexFailure` (no backing fields, no dismiss) - the
@@ -258,7 +260,7 @@ them). Keep this in sync when the ownership chain changes.
 - Where a failure carries a byte offset (a JSON parse failure always sets one; a pre-flight rejection never does, since it never got as far as reading a token),
   its "Line N" location is a clickable link — in the banner (`MainWindow.axaml`'s
   `JumpToFailureLineButton`) and in `IncompatibleView`'s location panel alike — that calls
-  `MainWindowViewModel.JumpToRawOffsetAsync(byteOffset)`: switches to the raw viewer (if
+  `DocumentTabViewModel.JumpToRawOffsetAsync(byteOffset)`: switches to the raw viewer (if
   not already showing it) and reveals that offset there, through the view switch below.
 - **A view switch carries the position across.** `SwitchViewAsync` - what the view switcher
   calls - asks the outgoing document for the `IByteRangeNavigable` capability (a query, not a
@@ -280,7 +282,7 @@ them). Keep this in sync when the ownership chain changes.
   JSON view's node menu (right-click) has "Show in text view", and a display-truncated value (see
   `MaxDisplayTextLength` above) ends in a "view in raw" link (`ViewInRawLink`, from
   `JsonTreePainter`); both ask `IDocumentNavigation.ShowInTextView(range)`, which
-  `MainWindowViewModel` answers with `RevealInTextViewAsync`: it switches with that range in place of the carried selection.
+  `DocumentTabViewModel` answers with `RevealInTextViewAsync`: it switches with that range in place of the carried selection.
 
 - **Leaving a document goes through `IDocumentNavigation`** (`Ui/Documents/Navigation`): its bytes
   in the text view, an array as a table, a decoded value as a document. The shell implements it and
@@ -640,7 +642,7 @@ The XML view is the same tree machinery with XML's index, reader and painter
 
 ## Disposal ownership chain (the load-bearing part)
 
-- **The shell (`MainWindowViewModel`) owns document disposal.** It disposes:
+- **The shell (`DocumentTabViewModel`) owns document disposal.** It disposes:
   - stale open losers (a newer open bumped `openRequest`, a `RequestTicket` — see "Staleness
     primitive" below — mid-load) and failed loads — before they ever become `CurrentDocument`;
   - the outgoing `CurrentDocument`, **before** the swap, in `SetCurrentDocument`.
@@ -742,7 +744,7 @@ The XML view is the same tree machinery with XML's index, reader and painter
 - `RequestTicket` (`Ui/ViewModels/RequestTicket.cs`) formalizes the codebase's "monotonic
   counter + comparison" idiom used to detect a newer request superseding an in-flight one:
   `Begin()` issues a ticket, `IsCurrent(ticket)` reads it back, `Current` reads the active
-  ticket without issuing one. Backs `MainWindowViewModel.openRequest`,
+  ticket without issuing one. Backs `DocumentTabViewModel.openRequest`,
   `NdJsonViewModel.selectionRequest`, and `FindController.findRequest`. Sealed class, not a
   struct — `Begin()` mutates, so a struct copy would silently start its own counter.
 

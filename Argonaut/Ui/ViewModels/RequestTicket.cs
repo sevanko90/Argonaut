@@ -3,7 +3,7 @@ namespace Argonaut.Ui.ViewModels;
 /// <summary>
 /// The codebase's staleness idiom (see <see cref="Argonaut.Ui.Find.FindController"/>'s
 /// class remarks), formalized as one primitive instead of three hand-rolled monotonic counters
-/// (<c>MainWindowViewModel.openRequestId</c>, <c>NdJsonViewModel.selectionRequestId</c>,
+/// (<c>DocumentTabViewModel.openRequestId</c>, <c>NdJsonViewModel.selectionRequestId</c>,
 /// <c>FindController.requestId</c>): a request begins, gets a ticket, and any continuation that
 /// resumes later checks whether its ticket is still the active one before acting on stale
 /// results.

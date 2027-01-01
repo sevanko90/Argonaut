@@ -20,6 +20,7 @@ using Argonaut.Shell.Files;
 using Argonaut.Shell.Sealing;
 using Argonaut.Shell.CommandLine;
 using Argonaut.Shell.Launching;
+using Argonaut.Shell.Updates;
 using Argonaut.Ui.Launching;
 
 namespace Argonaut;
@@ -34,7 +35,7 @@ public partial class App : Application
     // macOS re-signals each CLI-launched path as its own IActivatableLifetime.Activated /
     // FileActivatedEventArgs on top of argv - one event per path, fired moments after this
     // process starts. Left unfiltered, those duplicate events race the argv-driven open in
-    // MainWindowViewModel (both sides bump openRequest / currentFilePath concurrently) and
+    // DocumentTabViewModel (both sides bump openRequest / currentFilePath concurrently) and
     // the window never finishes coming up. Paths handled from desktop.Args are recorded here
     // and each is consumed (removed) the first time a matching Activated event arrives, so
     // only genuine later "Open With" activations reach OpenInitialFileAsync.
@@ -110,14 +111,15 @@ public partial class App : Application
                 new ResponseStore(AppDataPaths.ResponsesDirectory),
                 OpenedCopies(),
                 structDefinitions,
-                new DecodedFileStore(AppDataPaths.UnescapedDirectory));
+                new DecodedFileStore(AppDataPaths.UnescapedDirectory),
+                new UpdateService(settings.Get<UpdateSettings>()));
             mainWindow = window;
             desktop.MainWindow = window;
 
             log.Write($"desktop.Args = [{string.Join(", ", desktop.Args ?? [])}]");
 
             // Up to two positional paths: `argonaut a.json b.json` opens a diff when both are
-            // JSON (see MainWindowViewModel.OpenPathsAsync); a third or later positional arg is
+            // JSON (see DocumentTabViewModel.OpenPathsAsync); a third or later positional arg is
             // ignored. --lines/--bytes/--filter/--view shape how the first opens. Program has already answered
             // --help and a bad command line wherever there was a terminal to answer in; one that
             // reaches here is shown in the window (see MainWindow.OpenStartupAsync).

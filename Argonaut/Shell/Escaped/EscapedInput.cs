@@ -8,7 +8,7 @@ namespace Argonaut.Shell.Escaped;
 /// An input that was one escaped string, with both forms of it: the origin the user opened and
 /// the origin its unescaped text lives in. The shell keeps the pair for as long as either is open,
 /// which is what lets the toolbar swap between them without decoding again (see
-/// <c>MainWindowViewModel.ToggleEscapedAsync</c>).
+/// <c>DocumentTabViewModel.ToggleEscapedAsync</c>).
 /// </summary>
 public sealed class EscapedInput(IByteOrigin original, IByteOrigin unescaped, FileTypeDetector.FileKind unescapedKind) : IDisposable
 {

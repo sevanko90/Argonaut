@@ -11,7 +11,7 @@ done on the background to keep the UI responsive.
 Folders are namespaces, and each is named for what it holds. The top level is four layers, and a
 layer may only reference the ones below it:
 
-- **`Shell`** - the window that hosts documents: `MainWindow`, `DocumentViewCatalog`, dialogs,
+- **`Shell`** - the window that hosts documents: `MainWindow`, its document tabs (`Shell/Tabs`), `DocumentViewCatalog`, dialogs,
   updates.
 - **`Features`** - the user-facing views (Csv, Json, NdJson, Raw), each owning its view models,
   its own format's indexes, and the `ISearchNavigator` that lets find step through it.
@@ -187,7 +187,7 @@ open, so every reader of the document's file must be let go of first:
   separate `origin.Open()`.
 - **Anything else reading the file must be stopped and joined by the save.** Today that is
   search (`FindController.StopSearchAndWaitAsync`), the shell's line-ending count
-  (`MainWindowViewModel.StopLineEndingDetectionAndWaitAsync`, which counts again after the save),
+  (`DocumentTabViewModel.StopLineEndingDetectionAndWaitAsync`, which counts again after the save),
   the live syntax check (`LiveSyntaxCheck.StopAndWaitAsync`, asked for again if the save fails),
   and an edited document's pending re-wrap scan (`RawViewModel.SaveAsync` withdraws it, and the
   reopen scans at its width). A new background

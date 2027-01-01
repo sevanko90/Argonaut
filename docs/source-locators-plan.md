@@ -107,7 +107,7 @@ key, so the old unsealed `recentFiles`, `favouriteFiles` and `schemaBindings` ar
   locator identity), rename, pin, remove, clear unpinned. Replaces `RecentFileHistory` and
   `FavouriteFiles`.
 - The shell records whatever locator an opened or saved origin reports. Reopening is a switch on
-  the locator in `MainWindowViewModel.OpenSavedSource` - a file goes through `OpenPathAsync`, which
+  the locator in `DocumentTabViewModel.OpenSavedSource` - a file goes through `OpenPathAsync`, which
   keeps its missing-file handling. An `ISourceOpener` seam waits until the HTTP source gives it a
   second branch.
 - The retired `recentFiles` and `favouriteFiles` keys are dropped from the file at startup

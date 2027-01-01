@@ -2,10 +2,11 @@ using System.Text;
 using Argonaut.Engine.Settings;
 using Argonaut.Features.Raw;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Support;
 using static Argonaut.Tests.Support.HeadlessUi;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// Documents the user makes rather than opens - a new empty one, or a paste - open ready to
@@ -13,7 +14,7 @@ namespace Argonaut.Tests.Shell;
 /// </summary>
 public class NewDocumentTests
 {
-    private static MainWindowViewModel Shell(string? clipboard = null) =>
+    private static DocumentTabViewModel Shell(string? clipboard = null) =>
         new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult(clipboard is null ? null : Encoding.UTF8.GetBytes(clipboard)));
 

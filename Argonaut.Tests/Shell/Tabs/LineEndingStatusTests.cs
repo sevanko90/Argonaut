@@ -5,12 +5,13 @@ using Argonaut.Engine.Detection;
 using Argonaut.Engine.Indexing;
 using Argonaut.Engine.Settings;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
 using Argonaut.Ui.Find;
 using static Argonaut.Tests.Support.HeadlessUi;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// The status bar's line endings are a fact about the input, not the view: counted once per
@@ -147,7 +148,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentThatWritesBreaks_IsGivenTheCount()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(0, 4, 0, 40, true) };
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
 
@@ -161,7 +162,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentSwitchedInOverTheSameInput_IsGivenTheCountAlreadyMade()
     {
         var detector = new FakeLineEndingDetector();
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (kind, origin, _) => Task.FromResult<IDocumentViewModel>(
                 kind == FileTypeDetector.FileKind.Unidentified ? new WritingDocument(origin) : new Document(origin, "json")),
             lineEndings: detector);
@@ -178,7 +179,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task APendingConversion_ShowsAsAnArrow_UntilCancelled()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(3, 0, 0, 12, true) };
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
         await vm.OpenPathAsync(WriteFile("doc.txt"));
@@ -201,7 +202,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentWithNoBreaksYet_ShowsTheBreakItsNewLinesUse()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(0, 0, 0, 0, true) };
-        var vm = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
 
@@ -221,7 +222,7 @@ public class LineEndingStatusTests : IDisposable
         Assert.False(vm.OffersLineEndingMenu);
     }
 
-    private async Task<(MainWindowViewModel Vm, string Path)> OpenAsync(FakeLineEndingDetector detector, string detail = "loaded")
+    private async Task<(DocumentTabViewModel Vm, string Path)> OpenAsync(FakeLineEndingDetector detector, string detail = "loaded")
     {
         var vm = CreateViewModel(detector, detail);
         string path = WriteFile("doc.json");
@@ -229,7 +230,7 @@ public class LineEndingStatusTests : IDisposable
         return (vm, path);
     }
 
-    private static MainWindowViewModel CreateViewModel(FakeLineEndingDetector detector, string detail = "loaded")
+    private static DocumentTabViewModel CreateViewModel(FakeLineEndingDetector detector, string detail = "loaded")
         => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new Document(origin, detail)),
             lineEndings: detector);

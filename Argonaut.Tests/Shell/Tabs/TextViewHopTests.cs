@@ -7,6 +7,7 @@ using Argonaut.Engine.Saving;
 using Argonaut.Engine.Search;
 using Argonaut.Engine.Settings;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Shell.Dialogs;
 using Argonaut.Tests.Support;
 using Argonaut.Ui.Documents;
@@ -14,7 +15,7 @@ using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Find;
 using Argonaut.Ui.ViewModels;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// A view switch carries the position across as a byte range - the outgoing document's selection
@@ -106,13 +107,13 @@ public sealed class TextViewHopTests : IDisposable
 
         public UnsavedChangesChoice Choice { get; set; } = UnsavedChangesChoice.Discard;
 
-        public MainWindowViewModel Shell { get; }
+        public DocumentTabViewModel Shell { get; }
 
         public NavigableDocument Current => (NavigableDocument)Shell.CurrentDocument!;
 
         public Harness()
         {
-            Shell = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+            Shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
                 documentLoader: (kind, _, _) =>
                 {
                     var document = new NavigableDocument { Kind = kind };

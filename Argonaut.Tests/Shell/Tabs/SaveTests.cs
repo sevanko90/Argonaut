@@ -8,6 +8,7 @@ using Argonaut.Engine.Saving;
 using Argonaut.Engine.Search;
 using Argonaut.Engine.Settings;
 using Argonaut.Shell;
+using Argonaut.Shell.Tabs;
 using Argonaut.Shell.CommandLine;
 using Argonaut.Shell.Dialogs;
 using Argonaut.Tests.Features.Raw;
@@ -16,7 +17,7 @@ using Argonaut.Ui.Find;
 using Argonaut.Ui.Progress;
 using Argonaut.Ui.ViewModels;
 
-namespace Argonaut.Tests.Shell;
+namespace Argonaut.Tests.Shell.Tabs;
 
 /// <summary>
 /// The shell's side of saving: which destination a save goes to, adopting it after a Save As,
@@ -24,11 +25,11 @@ namespace Argonaut.Tests.Shell;
 /// drop them. The document is a fake that records what it was asked to do; the save itself is
 /// <see cref="RawSaveTests"/>'s subject.
 /// </summary>
-public sealed class ShellSaveTests : IDisposable
+public sealed class SaveTests : IDisposable
 {
     private readonly string tempDir;
 
-    public ShellSaveTests()
+    public SaveTests()
     {
         tempDir = Path.Combine(Path.GetTempPath(), "ArgonautTestFiles", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDir);
@@ -137,7 +138,7 @@ public sealed class ShellSaveTests : IDisposable
 
         public int ReplaceConfirmations { get; private set; }
 
-        public MainWindowViewModel Shell { get; }
+        public DocumentTabViewModel Shell { get; }
 
         public ProgressBoard Board { get; } = new(TimeProvider.System);
 
@@ -146,7 +147,7 @@ public sealed class ShellSaveTests : IDisposable
         public Harness(byte[]? clipboard = null, bool holdLineEndings = false)
         {
             LineEndings = new FakeLineEndingDetector { HoldsResults = holdLineEndings };
-            Shell = new MainWindowViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
+            Shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
                 _ =>
                 {
                     ReplaceConfirmations++;
@@ -463,7 +464,7 @@ public sealed class ShellSaveTests : IDisposable
         harness.Document.HasUnsavedChanges = true;
 
         Assert.True(harness.Shell.CanSave);
-        Assert.Contains(nameof(MainWindowViewModel.CanSave), changed);
+        Assert.Contains(nameof(DocumentTabViewModel.CanSave), changed);
     }
 
     [Fact]

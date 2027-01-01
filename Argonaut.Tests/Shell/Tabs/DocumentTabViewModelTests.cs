@@ -1,3 +1,4 @@
+using Argonaut.Shell.Sources;
 using Argonaut.Shell.Dialogs;
 using Argonaut.Tests.Engine.Http;
 using Argonaut.Engine.Http;
@@ -121,7 +122,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
     private static DocumentTabViewModel CreateViewModel(DocumentTabViewModel.DocumentLoader loader, ISettingsStore? settings = null,
         ILineEndingDetector? lineEndings = null)
-        => new(settings ?? SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: loader,
+        => TestTabs.Create(settings ?? SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: loader,
             lineEndings: lineEndings);
 
     /// <summary>The shell logs through the log it is given - here, that a path that does not
@@ -130,7 +131,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     public async Task OpenPath_MissingFile_IsLoggedToTheGivenLog()
     {
         var log = new RecordingDiagnosticLog();
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, _, _) => throw new InvalidOperationException("nothing should load"), log: log);
         string missing = Path.Combine(tempDir, "missing.json");
 
@@ -295,17 +296,17 @@ public sealed class DocumentTabViewModelTests : IDisposable
         var document = new FakeDocument { FilePath = path };
         var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(document));
         await vm.OpenPathAsync(path);
-        string id = Assert.Single(vm.RecentSources).Id;
+        string id = Assert.Single(vm.SavedSources.Recent).Id;
 
-        vm.TogglePin(id);
+        vm.SavedSources.TogglePin(id);
 
-        Assert.True(Assert.Single(vm.PinnedSources).IsPinned);
-        Assert.Empty(vm.RecentSources);
+        Assert.True(Assert.Single(vm.SavedSources.Pinned).IsPinned);
+        Assert.Empty(vm.SavedSources.Recent);
 
-        vm.TogglePin(id);
+        vm.SavedSources.TogglePin(id);
 
-        Assert.Empty(vm.PinnedSources);
-        Assert.Equal(id, Assert.Single(vm.RecentSources).Id);
+        Assert.Empty(vm.SavedSources.Pinned);
+        Assert.Equal(id, Assert.Single(vm.SavedSources.Recent).Id);
     }
 
     [Fact]
@@ -314,15 +315,15 @@ public sealed class DocumentTabViewModelTests : IDisposable
         var settings = SettingsStore.InMemory();
         var sealer = new AesGcmSettingsSealer(new MemorySealingKeyStore());
         string path = WriteJsonFile();
-        var first = new DocumentTabViewModel(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var first = TestTabs.Create(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }), settingsSealer: sealer);
         await first.OpenPathAsync(path);
-        first.TogglePin(Assert.Single(first.RecentSources).Id);
+        first.SavedSources.TogglePin(Assert.Single(first.SavedSources.Recent).Id);
 
-        var reopened = new DocumentTabViewModel(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var reopened = TestTabs.Create(settings, TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, _, _) => throw new InvalidOperationException(), settingsSealer: sealer);
 
-        var pinned = Assert.Single(reopened.PinnedSources);
+        var pinned = Assert.Single(reopened.SavedSources.Pinned);
         Assert.Equal(Path.GetFileName(path), pinned.Name);
         Assert.Equal(Path.GetFullPath(path), pinned.LocationText);
         Assert.Null(pinned.Pill);
@@ -337,7 +338,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         await vm.OpenPathAsync(path);
 
-        Assert.Equal(Path.GetFullPath(path), Assert.Single(vm.RecentSources).LocationText);
+        Assert.Equal(Path.GetFullPath(path), Assert.Single(vm.SavedSources.Recent).LocationText);
     }
 
     [Fact]
@@ -353,7 +354,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.OpenPathAsync(path);
         await vm.CloseFileAsync();
 
-        vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(path), opened[1].FilePathOf());
@@ -366,9 +367,9 @@ public sealed class DocumentTabViewModelTests : IDisposable
         var vm = CreateViewModel((_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }));
         await vm.OpenPathAsync(path);
 
-        vm.RenameSavedSource(Assert.Single(vm.RecentSources).Id, "Orders");
+        vm.SavedSources.Rename(Assert.Single(vm.SavedSources.Recent).Id, "Orders");
 
-        Assert.Equal("Orders", Assert.Single(vm.RecentSources).Name);
+        Assert.Equal("Orders", Assert.Single(vm.SavedSources.Recent).Name);
     }
 
     [Fact]
@@ -382,7 +383,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.OpenPathAsync(path);
         await vm.CloseFileAsync();
         File.Delete(path);
-        string id = Assert.Single(vm.RecentSources).Id;
+        string id = Assert.Single(vm.SavedSources.Recent).Id;
 
         var offered = new List<(string Message, ToastAction Action)>();
         void Capture(string message, ToastAction action) => offered.Add((message, action));
@@ -398,12 +399,12 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         var (message, action) = Assert.Single(offered);
         Assert.Contains(Path.GetFileName(path), message);
-        Assert.Equal(DocumentTabViewModel.RemoveFromListLabel, action.Label);
-        Assert.Single(vm.RecentSources);
+        Assert.Equal(SavedSourceLibrary.RemoveFromListLabel, action.Label);
+        Assert.Single(vm.SavedSources.Recent);
 
         action.Run();
 
-        Assert.Empty(vm.RecentSources);
+        Assert.Empty(vm.SavedSources.Recent);
     }
 
     [Fact]
@@ -432,7 +433,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     private DocumentTabViewModel RevealShell(RecordingSystemLauncher launcher, string path)
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, _, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { FilePath = path }),
             lineEndings: new FakeLineEndingDetector(),
             launcher: launcher);
@@ -445,10 +446,10 @@ public sealed class DocumentTabViewModelTests : IDisposable
         var vm = RevealShell(launcher, path);
         await vm.OpenPathAsync(path);
         await vm.CloseFileAsync();
-        var row = Assert.Single(vm.RecentSources);
+        var row = Assert.Single(vm.SavedSources.Recent);
         Assert.True(row.IsFile);
 
-        vm.RevealSavedSource(row.Id);
+        vm.SavedSources.RevealFile(row.Id);
 
         Assert.Equal(path, Assert.Single(launcher.FilesRevealed));
     }
@@ -468,7 +469,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         ToastService.ActionRequested += Capture;
         try
         {
-            vm.RevealSavedSource(Assert.Single(vm.RecentSources).Id);
+            vm.SavedSources.RevealFile(Assert.Single(vm.SavedSources.Recent).Id);
         }
         finally
         {
@@ -476,7 +477,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         }
 
         Assert.Empty(launcher.FilesRevealed);
-        Assert.Equal(DocumentTabViewModel.RemoveFromListLabel, Assert.Single(offered).Label);
+        Assert.Equal(SavedSourceLibrary.RemoveFromListLabel, Assert.Single(offered).Label);
     }
 
     [Fact]
@@ -488,7 +489,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
 
-        Assert.False(Assert.Single(vm.RecentSources).IsFile);
+        Assert.False(Assert.Single(vm.SavedSources.Recent).IsFile);
     }
 
     [Fact]
@@ -498,7 +499,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         string after = Path.Combine(tempDir, "moved.json");
         var access = new MovingFileAccess(after);
         var opened = new List<IByteOrigin>();
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) =>
             {
                 opened.Add(origin);
@@ -512,11 +513,11 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.CloseFileAsync();
         File.Move(before, after);
 
-        vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => opened.Count == 2);
 
         Assert.Equal(Path.GetFullPath(after), opened[1].FilePathOf());
-        Assert.Equal(Path.GetFullPath(after), Assert.Single(vm.RecentSources).LocationText);
+        Assert.Equal(Path.GetFullPath(after), Assert.Single(vm.SavedSources.Recent).LocationText);
         Assert.Equal(0, access.Released);
         await vm.CloseFileAsync();
         Assert.Equal(1, access.Released);
@@ -534,7 +535,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     private DocumentTabViewModel RequestShell(IHttpFetcher fetcher, List<IByteOrigin> loaded)
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(origin);
@@ -553,7 +554,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     [Fact]
     public async Task ThePasteShortcut_BelongsToTheEmptyStateOnly()
     {
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult<byte[]?>([1]),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { Origin = origin, FilePath = origin.LocationText() }),
             lineEndings: new FakeLineEndingDetector(),
@@ -594,7 +595,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         Assert.NotNull(vm.RequestEditor);
         Assert.False(vm.IsAwaitingResponse);
         Assert.StartsWith("Response from", vm.RequestEditor.StatusText);
-        var saved = Assert.Single(vm.RecentSources);
+        var saved = Assert.Single(vm.SavedSources.Recent);
         Assert.Equal("items · api.example.com", saved.Name);
         Assert.Equal("http", saved.Pill);
     }
@@ -613,7 +614,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         Assert.Equal(2, loaded.Count);
         Assert.Same(editor, vm.RequestEditor);
-        Assert.Single(vm.RecentSources);
+        Assert.Single(vm.SavedSources.Recent);
     }
 
     [Fact]
@@ -635,7 +636,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
     private DocumentTabViewModel RequestShell(IHttpFetcher fetcher, List<IByteOrigin> loaded, Func<RequestSaveQuestion, RequestSaveChoice> answer, List<RequestSaveQuestion> asked,
         Func<string, Task<string?>>? pickCopyDestination = null)
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(origin);
@@ -661,7 +662,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         await vm.RequestEditor.SendAsync();
 
-        Assert.Equal("good · x.test", Assert.Single(vm.RecentSources).Name);
+        Assert.Equal("good · x.test", Assert.Single(vm.SavedSources.Recent).Name);
         Assert.False(vm.RequestEditor.IsDirty);
         await vm.CloseFileAsync();
         Assert.Empty(asked);
@@ -677,14 +678,14 @@ public sealed class DocumentTabViewModelTests : IDisposable
         vm.RequestEditor!.UrlText = "https://x.test/broken?key=abc";
 
         await vm.RequestEditor.SendAsync();
-        Assert.Empty(vm.RecentSources);
+        Assert.Empty(vm.SavedSources.Recent);
         Assert.Empty(asked);
 
         await vm.CloseFileAsync();
 
         var question = Assert.Single(asked);
         Assert.False(question.IsSaved);
-        Assert.Equal("broken · x.test", Assert.Single(vm.RecentSources).Name);
+        Assert.Equal("broken · x.test", Assert.Single(vm.SavedSources.Recent).Name);
     }
 
     [Fact]
@@ -717,7 +718,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.CloseFileAsync();
 
         Assert.NotNull(vm.RequestEditor);
-        Assert.Empty(vm.RecentSources);
+        Assert.Empty(vm.SavedSources.Recent);
     }
 
     [Theory]
@@ -731,21 +732,21 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.NewRequestAsync();
         vm.RequestEditor!.UrlText = "https://x.test/v1";
         await vm.RequestEditor.SendAsync();
-        string id = Assert.Single(vm.RecentSources).Id;
-        vm.RenameSavedSource(id, "Feed");
+        string id = Assert.Single(vm.SavedSources.Recent).Id;
+        vm.SavedSources.Rename(id, "Feed");
 
         vm.RequestEditor.UrlText = "https://x.test/v2";
         Assert.True(vm.RequestEditor.IsDirty);
         await vm.RequestEditor.SendAsync();
-        Assert.Equal("https://x.test/v1", Assert.Single(vm.RecentSources).LocationText.Split(' ')[1]);
+        Assert.Equal("https://x.test/v1", Assert.Single(vm.SavedSources.Recent).LocationText.Split(' ')[1]);
 
         await vm.CloseFileAsync();
 
         var question = Assert.Single(asked);
         Assert.True(question.IsSaved);
         Assert.Equal("Feed", question.RequestName);
-        Assert.Equal(entries, vm.RecentSources.Count + vm.PinnedSources.Count);
-        var kept = vm.RecentSources.Single(r => r.Id == id);
+        Assert.Equal(entries, vm.SavedSources.Recent.Count + vm.SavedSources.Pinned.Count);
+        var kept = vm.SavedSources.Recent.Single(r => r.Id == id);
         Assert.Equal("Feed", kept.Name);
         Assert.EndsWith(original, kept.LocationText);
     }
@@ -776,12 +777,12 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
 
-        vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => loaded.Count == 2);
         await vm.CloseFileAsync();
 
         Assert.Empty(asked);
-        Assert.Single(vm.RecentSources);
+        Assert.Single(vm.SavedSources.Recent);
     }
 
     [Fact]
@@ -816,7 +817,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     public async Task AJsonServerMessage_IsShownInAHostedJsonView()
     {
         var hosted = new List<FileTypeDetector.FileKind>();
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new FakeDocument { Origin = origin, FilePath = origin.LocationText() }),
             lineEndings: new FakeLineEndingDetector(),
             responseDownloader: new ResponseDownloader(new SwitchableFetcher { Fail = true, Said = """{"error":"invalid key"}""" }, Path.Combine(tempDir, "Responses")),
@@ -883,7 +884,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
 
         Assert.Single(ResponseFiles());
 
-        vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
 
         // For the status, which the shell sets last: the loader is called before that.
         await WaitUntilAsync(() => vm.RequestEditor?.StatusText?.StartsWith("Response from") == true);
@@ -950,7 +951,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
 
-        vm.RemoveSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.SavedSources.Remove(Assert.Single(vm.SavedSources.Recent).Id);
 
         Assert.Empty(ResponseFiles());
     }
@@ -963,13 +964,13 @@ public sealed class DocumentTabViewModelTests : IDisposable
         vm.RequestEditor!.UrlText = "https://x.test/a";
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
-        Assert.True(vm.HasKeptResponses);
+        Assert.True(vm.SavedSources.HasKeptResponses);
 
-        vm.ClearKeptResponses();
+        vm.SavedSources.ClearKeptResponses();
 
         Assert.Empty(ResponseFiles());
-        Assert.False(Assert.Single(vm.RecentSources).HasKeptResponse);
-        Assert.False(vm.HasKeptResponses);
+        Assert.False(Assert.Single(vm.SavedSources.Recent).HasKeptResponse);
+        Assert.False(vm.SavedSources.HasKeptResponses);
     }
 
     [Fact]
@@ -987,10 +988,10 @@ public sealed class DocumentTabViewModelTests : IDisposable
         vm.RequestEditor!.UrlText = "https://x.test/a";
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
-        var row = Assert.Single(vm.RecentSources);
+        var row = Assert.Single(vm.SavedSources.Recent);
         Assert.True(row.HasKeptResponse);
 
-        await vm.SaveResponseAsAsync(row.Id);
+        await vm.SavedSources.SaveResponseAsAsync(row.Id);
 
         Assert.Equal("a · x.test.json", offered);
         Assert.Equal("{\"n\":1}", File.ReadAllText(destination));
@@ -1007,7 +1008,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
 
-        await vm.SaveResponseAsAsync(Assert.Single(vm.RecentSources).Id);
+        await vm.SavedSources.SaveResponseAsAsync(Assert.Single(vm.SavedSources.Recent).Id);
 
         Assert.Single(ResponseFiles());
         Assert.Empty(Directory.GetFiles(tempDir));
@@ -1077,10 +1078,10 @@ public sealed class DocumentTabViewModelTests : IDisposable
         vm.RequestEditor!.UrlText = "https://x.test/a?b=1";
         await vm.RequestEditor.SendAsync();
         await vm.CloseFileAsync();
-        vm.ClearKeptResponses();
+        vm.SavedSources.ClearKeptResponses();
         Assert.Null(vm.RequestEditor);
 
-        vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
+        vm.OpenSavedSource(Assert.Single(vm.SavedSources.Recent).Id);
         await WaitUntilAsync(() => vm.RequestEditor?.SavedEntryId is not null);
         await PumpAsync(100);
 
@@ -1160,7 +1161,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         string path = WriteJsonFile();
         var initial = new FakeDocument { FilePath = path };
         var switched = new FakeDocument { FilePath = path, StatusDetail = "switched" };
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             _ => throw new InvalidOperationException("confirmReplace must not be called for a view switch"),
             documentLoader: (kind, _, _) => Task.FromResult<IDocumentViewModel>(kind == FileTypeDetector.FileKind.Json ? initial : switched));
 
@@ -1180,14 +1181,14 @@ public sealed class DocumentTabViewModelTests : IDisposable
             Task.FromResult<IDocumentViewModel>(kind == FileTypeDetector.FileKind.Json ? initial : switched));
 
         await vm.OpenPathAsync(path);
-        int recentCountAfterOpen = vm.RecentSources.Count;
+        int recentCountAfterOpen = vm.SavedSources.Recent.Count;
 
         await vm.SwitchViewAsync(FileTypeDetector.FileKind.Ndjson);
 
         Assert.True(initial.Disposed, "the outgoing document must be disposed before the swap");
         Assert.False(switched.Disposed);
         Assert.Same(switched, vm.CurrentDocument);
-        Assert.Equal(recentCountAfterOpen, vm.RecentSources.Count);
+        Assert.Equal(recentCountAfterOpen, vm.SavedSources.Recent.Count);
     }
 
     [Fact]
@@ -1709,7 +1710,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
         => WaitUntilAsync(() => vm.Selection is { } selection && !ReferenceEquals(selection, shown));
 
     private DocumentTabViewModel CreateFollowingViewModel(FakeFilterFiles filters, List<string> loaded)
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) =>
             {
                 loaded.Add(Gather(origin));

@@ -193,6 +193,9 @@ open, so every reader of the document's file must be let go of first:
   reopen scans at its width). A new background
   reader of an origin's file (a sidecar indexer, a checksum) must be added to that join, or saves
   fail on Windows only.
+- **A file another tab reads is not saved over at all**: the save is refused (`OpenTabs.OtherReading`),
+  and a tab does not start reading a file another is saving (`DocumentTabViewModel.TryStartOpening`).
+  Anything new in a tab that reads a file which is not its open input must show up in `IsReading`.
 - **A failed commit leaves the destination untouched** - every `IFileReplacer` must guarantee it,
   because the recovery is to remap and carry on with the edits. If the original cannot be reopened
   either, the stage is kept (`KeepStagedContent`) and never deleted: it may be the only copy.

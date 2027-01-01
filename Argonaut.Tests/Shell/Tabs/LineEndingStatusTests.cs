@@ -148,7 +148,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentThatWritesBreaks_IsGivenTheCount()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(0, 4, 0, 40, true) };
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
 
@@ -162,7 +162,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentSwitchedInOverTheSameInput_IsGivenTheCountAlreadyMade()
     {
         var detector = new FakeLineEndingDetector();
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (kind, origin, _) => Task.FromResult<IDocumentViewModel>(
                 kind == FileTypeDetector.FileKind.Unidentified ? new WritingDocument(origin) : new Document(origin, "json")),
             lineEndings: detector);
@@ -179,7 +179,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task APendingConversion_ShowsAsAnArrow_UntilCancelled()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(3, 0, 0, 12, true) };
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
         await vm.OpenPathAsync(WriteFile("doc.txt"));
@@ -202,7 +202,7 @@ public class LineEndingStatusTests : IDisposable
     public async Task ADocumentWithNoBreaksYet_ShowsTheBreakItsNewLinesUse()
     {
         var detector = new FakeLineEndingDetector { Answer = new LineEndingTally(0, 0, 0, 0, true) };
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new WritingDocument(origin)),
             lineEndings: detector);
 
@@ -231,7 +231,7 @@ public class LineEndingStatusTests : IDisposable
     }
 
     private static DocumentTabViewModel CreateViewModel(FakeLineEndingDetector detector, string detail = "loaded")
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new Document(origin, detail)),
             lineEndings: detector);
 

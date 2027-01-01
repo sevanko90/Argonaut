@@ -23,7 +23,9 @@ using Argonaut.Features.Json.Schema;
 using Argonaut.Shell.CommandLine;
 using Argonaut.Shell.Dialogs;
 using Argonaut.Shell.Launching;
+using Argonaut.Shell.Sources;
 using Argonaut.Shell.Tabs;
+using Argonaut.Ui.Documents.Numbering;
 using Argonaut.Ui.Launching;
 using Argonaut.Shell.Updates;
 using Argonaut.Ui.Clipboard;
@@ -58,6 +60,7 @@ public partial class MainWindow : Window
     private readonly Action? openLogFolder;
     private readonly ISystemLauncher launcher;
     private readonly UpdateSettings updateSettings;
+    private readonly SavedSourceLibrary savedSources;
     private DispatcherTimer? toastTimer;
 
     // What the toast showing now offers to do, if anything.
@@ -119,30 +122,36 @@ public partial class MainWindow : Window
         OpenLogFolderButton.IsVisible = openLogFolder is not null;
         updateSettings = settings.Get<UpdateSettings>();
         updateService = updates;
-        var tab = new DocumentTabViewModel(settings, schemaCatalog,
+
+        // What every tab shares, built once - and before any tab can write to the folders it sweeps.
+        decodedFiles?.Sweep();
+        var openTabs = new OpenTabs();
+        savedSources = new SavedSourceLibrary(new SavedSourceStore(settings.Get<SavedSourcesBlock>(), settingsSealer), openTabs,
+            responseStore, fileAccess, this.launcher, PickCopyDestinationAsync, log);
+        var lineNumbers = new LineNumberingPreference(settings.Get<LineNumberingSettings>());
+        var views = new DocumentViewCatalog(settings, schemaCatalog, lineNumbers, recipes, this.launcher, settingsSealer: settingsSealer,
+            exportActions: exporter is null ? null : new DocumentExport(exporter, PickCopyDestinationAsync, this.launcher, log),
+            structDefinitions: structDefinitions,
+            exportDestination: new PickedFileExport(PickCopyDestinationAsync, log));
+
+        var tab = new DocumentTabViewModel(settings, savedSources, lineNumbers, openTabs,
             message => ConfirmDialog.Show(this, message),
+            views,
             readClipboardBytes: ReadClipboardBytesAsync,
             pickSaveDestination: PickSaveDestinationAsync,
             askAboutUnsavedChanges: message => UnsavedChangesDialog.Show(this, message),
             askAboutRequest: question => RequestSaveDialog.Show(this, question),
             reportFailure: message => ConfirmDialog.Inform(this, message),
             log: log,
-            settingsSealer: settingsSealer,
-            fileAccess: fileAccess,
             responseDownloader: responseDownloader,
-            responseStore: responseStore,
             decodedFiles: decodedFiles,
-            pickCopyDestination: PickCopyDestinationAsync,
-            exporter: exporter,
             configLocations: configLocations,
-            filterFiles: new SelectionFilterFiles(),
-            recipes: recipes,
-            structDefinitions: structDefinitions,
-            launcher: this.launcher);
+            filterFiles: new SelectionFilterFiles());
         viewModel = new MainWindowViewModel(settings, tab);
         DataContext = viewModel;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
         Tab.PropertyChanged += OnTabPropertyChanged;
+        savedSources.PropertyChanged += OnSavedSourcesChanged;
         Tab.FindStatusChanged += status => FindBarControl.SetStatus(status);
         Tab.FindBarResetRequested += () => FindBarControl.Reset();
 
@@ -174,19 +183,19 @@ public partial class MainWindow : Window
         EmptyState.NewRequestRequested += async (_, _) => await Tab.NewRequestAsync();
         EmptyState.SetPasteAvailable(Tab.CanPaste);
         EmptyState.OpenSavedSourceRequested += (_, id) => Tab.OpenSavedSource(id);
-        EmptyState.ClearRecentRequested += (_, _) => Tab.ClearRecentSources();
-        EmptyState.ClearKeptResponsesRequested += (_, _) => Tab.ClearKeptResponses();
-        EmptyState.SetHasKeptResponses(Tab.HasKeptResponses);
-        EmptyState.TogglePinRequested += (_, id) => Tab.TogglePin(id);
-        EmptyState.RenameRequested += (_, rename) => Tab.RenameSavedSource(rename.Id, rename.Name);
-        EmptyState.RemoveRequested += (_, id) => Tab.RemoveSavedSource(id);
-        EmptyState.SaveResponseRequested += async (_, id) => await Tab.SaveResponseAsAsync(id);
-        EmptyState.RevealRequested += (_, id) => Tab.RevealSavedSource(id);
+        EmptyState.ClearRecentRequested += (_, _) => savedSources.ClearRecent();
+        EmptyState.ClearKeptResponsesRequested += (_, _) => savedSources.ClearKeptResponses();
+        EmptyState.SetHasKeptResponses(savedSources.HasKeptResponses);
+        EmptyState.TogglePinRequested += (_, id) => savedSources.TogglePin(id);
+        EmptyState.RenameRequested += (_, rename) => savedSources.Rename(rename.Id, rename.Name);
+        EmptyState.RemoveRequested += (_, id) => savedSources.Remove(id);
+        EmptyState.SaveResponseRequested += async (_, id) => await savedSources.SaveResponseAsAsync(id);
+        EmptyState.RevealRequested += (_, id) => savedSources.RevealFile(id);
         EmptyState.LocationsRequested += (_, _) => EmptyState.SetLocations(Tab.GetConfigLocations());
         EmptyState.BrowseFromFolderRequested += async (_, folder) => await BrowseForFile(folder);
         EmptyState.SetLocations(Tab.GetConfigLocations());
-        EmptyState.SetPinned(Tab.PinnedSources);
-        EmptyState.SetRecent(Tab.RecentSources);
+        EmptyState.SetPinned(savedSources.Pinned);
+        EmptyState.SetRecent(savedSources.Recent);
 
         ApplyThemeMode(viewModel.ThemeMode);
         ApplyContentFontMode(viewModel.ContentFontMode);
@@ -350,19 +359,22 @@ public partial class MainWindow : Window
             ApplyContentFontMode(viewModel.ContentFontMode);
     }
 
+    private void OnSavedSourcesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is null or nameof(SavedSourceLibrary.Recent))
+            EmptyState.SetRecent(savedSources.Recent);
+
+        if (e.PropertyName is null or nameof(SavedSourceLibrary.Pinned))
+            EmptyState.SetPinned(savedSources.Pinned);
+
+        if (e.PropertyName is null or nameof(SavedSourceLibrary.HasKeptResponses))
+            EmptyState.SetHasKeptResponses(savedSources.HasKeptResponses);
+    }
+
     private void OnTabPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName is nameof(DocumentTabViewModel.CanChooseContentFont))
             ShowContentFontTip(viewModel.ContentFontMode);
-
-        if (e.PropertyName is null or nameof(DocumentTabViewModel.RecentSources))
-            EmptyState.SetRecent(Tab.RecentSources);
-
-        if (e.PropertyName is null or nameof(DocumentTabViewModel.PinnedSources))
-            EmptyState.SetPinned(Tab.PinnedSources);
-
-        if (e.PropertyName is null or nameof(DocumentTabViewModel.HasKeptResponses))
-            EmptyState.SetHasKeptResponses(Tab.HasKeptResponses);
 
 #if DEBUG
         if (e.PropertyName is null or nameof(DocumentTabViewModel.CurrentDocument))

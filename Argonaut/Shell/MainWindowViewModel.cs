@@ -61,7 +61,7 @@ namespace Argonaut.Shell;
 /// is disposed by its hosting view's DetachedFromVisualTree handler when the content swap
 /// tears it down.
 /// </summary>
-public sealed class MainWindowViewModel : ObservableObject, IRequestSender
+public sealed class MainWindowViewModel : ObservableObject, IRequestSender, IDocumentNavigation
 {
     /// <summary>
     /// Builds the document view model for a detected file kind. Injectable so tests can
@@ -285,8 +285,8 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
             ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions,
                 exportDestination: exportDestination)
             : null;
-        this.documentLoader = documentLoader ?? views!.LoadAsync;
-        this.hostedDocumentLoader = hostedDocumentLoader ?? (views is null ? null : views.LoadHostedAsync);
+        this.documentLoader = documentLoader ?? ((kind, origin, reporter) => views!.LoadAsync(kind, origin, reporter, navigation: this));
+        this.hostedDocumentLoader = hostedDocumentLoader ?? (views is null ? null : (kind, origin) => views.LoadHostedAsync(kind, origin, navigation: this));
         this.pickSaveDestination = pickSaveDestination;
         this.askAboutUnsavedChanges = askAboutUnsavedChanges;
         this.reportFailure = reportFailure;
@@ -612,6 +612,15 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
         private set => SetField(ref isFindAvailable, value);
     }
 
+    // What the documents this view model loads ask of it. Each starts the work and returns: a
+    // document has no use for when it ends, and may itself be gone by then.
+    void IDocumentNavigation.ShowInTextView(ByteRange range) => _ = RevealInTextViewAsync(range);
+
+    void IDocumentNavigation.OpenArrayTable(ArrayTableRequest request) => _ = OpenArrayTableAsync(request);
+
+    void IDocumentNavigation.OpenDocument(OpenDocumentRequest request)
+        => _ = OpenBytesAsync(request.Bytes, request.DisplayName, request.Description);
+
     /// <summary>
     /// Switches to the raw viewer (if not already showing it) and jumps to
     /// <paramref name="byteOffset"/> - the shell-mediated action behind every failure
@@ -622,7 +631,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
 
     /// <summary>
     /// Switches to the raw viewer (if not already showing it) and reveals
-    /// <paramref name="range"/> there - behind <see cref="RawJumpService"/> requests (JsonView's
+    /// <paramref name="range"/> there - behind <see cref="IDocumentNavigation.ShowInTextView"/> (JsonView's
     /// "Show in text view" on a node's menu, and its "view in raw" link on a truncated value).
     /// Asks the current document for the CAPABILITY (<see cref="IByteRangeNavigable"/>) rather
     /// than matching its concrete type, so the shell holds no concrete-type match on a document
@@ -2497,7 +2506,7 @@ public sealed class MainWindowViewModel : ObservableObject, IRequestSender
     private async Task<RequestEditorViewModel> OpenRequestPaneAsync(HttpRequestSpec? request)
     {
         CloseRequestPane();
-        var editor = new RequestEditorViewModel(this, new RequestBodyEditor(rawViewSettings));
+        var editor = new RequestEditorViewModel(this, new RequestBodyEditor(rawViewSettings, navigation: this));
         editor.PropertyChanged += (_, e) =>
         {
             // The header names the request while it is all that is open.

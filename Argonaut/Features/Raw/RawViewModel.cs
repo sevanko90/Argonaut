@@ -120,6 +120,7 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     private readonly IReadOnlyList<IDocumentFormatter> formatters;
     private readonly LiveSyntaxCheck syntaxCheck;
     private readonly ISystemLauncher? launcher;
+    private readonly IDocumentNavigation? navigation;
 
     /// <param name="settings">Where the wrap width is remembered.</param>
     /// <param name="progressBoard"><see cref="ProgressBoard.Shared"/> unless a test substitutes one.</param>
@@ -132,12 +133,15 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
     /// <param name="syntaxCheckers">The languages a document is checked against while it is
     /// edited; null checks none.</param>
     /// <param name="syntaxCheckPause">How long edits pause before the document is checked again.</param>
+    /// <param name="navigation">Where requests to leave this document go; null leaves them unanswered.</param>
     public RawViewModel(RawViewSettings settings, ProgressBoard? progressBoard = null, LineNumberingPreference? lineNumbers = null,
         IRecipeStore? recipes = null, ISystemLauncher? launcher = null,
         ILineEndingConverter? lineEndingConverter = null, LineEndingStyle? defaultLineEnding = null,
         IReadOnlyList<IDocumentFormatter>? formatters = null,
-        IReadOnlyList<ISyntaxChecker>? syntaxCheckers = null, TimeSpan? syntaxCheckPause = null)
+        IReadOnlyList<ISyntaxChecker>? syntaxCheckers = null, TimeSpan? syntaxCheckPause = null,
+        IDocumentNavigation? navigation = null)
     {
+        this.navigation = navigation;
         this.lineEndingConverter = lineEndingConverter ?? new LineEndingConverter();
         this.defaultLineEnding = defaultLineEnding ?? LineEndingBytes.OperatingSystemDefault;
         this.lineEnding = this.defaultLineEnding;
@@ -202,6 +206,10 @@ public sealed class RawViewModel : IndexedDocumentViewModel, IByteRangeNavigable
         if (UrlHintProvider.IsSafe(address))
             launcher?.OpenAddress(address);
     }
+
+    /// <summary>Opens a value a hint decoded as a document of its own.</summary>
+    public void OpenDecodedValue(ExpandedValue decoded)
+        => navigation?.OpenDocument(new OpenDocumentRequest(decoded.Bytes, decoded.Title, "the decoded value"));
 
     /// <summary>
     /// What a hinted value encodes, ready for a card: its content copied out of the document on

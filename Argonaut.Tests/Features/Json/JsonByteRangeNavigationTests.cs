@@ -22,15 +22,14 @@ namespace Argonaut.Tests.Features.Json;
 /// off-by-one on a quote or bracket reads as the wrong text. Harness rule
 /// (docs/headless-test-dispatch-hole.md): the dispatch body returns true and the test returns the
 /// dispatch task.
-///
-/// The static RawJumpService event is safe to use here because this assembly disables test
-/// parallelization (see AssemblyInfo.cs); the subscription is still removed in a finally.
 /// </summary>
 public sealed class JsonByteRangeNavigationTests : IDisposable
 {
     private const string Json = "{\"name\": \"hi\", \"list\": [1, 2], \"n\": 42, \"empty\": {}}";
 
     private readonly string path = Path.Combine(Path.GetTempPath(), $"range-{Guid.NewGuid():N}.json");
+
+    private readonly RecordingDocumentNavigation navigation = new();
 
     public void Dispose() => File.Delete(path);
 
@@ -39,7 +38,7 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
     private async Task WithView(string content, Func<JsonViewModel, TreeSurface, Task> body, ByteRange? range = null)
     {
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(content));
-        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog(), navigation: navigation);
         var window = new Window { Width = 900, Height = 500 };
         try
         {
@@ -168,27 +167,24 @@ public sealed class JsonByteRangeNavigationTests : IDisposable
     }
 
     [AvaloniaFact]
-    public Task ShowSelectionInText_AsksTheShellForTheNodesRange()
+    public Task ShowSelectionInText_AsksForTheNodesRange() => WithView(Json, async (vm, _) =>
     {
-        ByteRange? requested = null;
-        void Capture(ByteRange range) => requested = range;
+        await RevealAsync(vm, ByteRange.At(At("42")));
+        vm.ShowSelectionInText();
 
-        RawJumpService.Requested += Capture;
-        return WithView(Json, async (vm, _) =>
+        Assert.Equal("42", TextOf(Assert.Single(navigation.ShownInText)));
+    });
+
+    /// <summary>A truncated value's link is in the line's own offsets; the text view shows the file.</summary>
+    [AvaloniaFact]
+    public Task ShowOffsetInText_FromALineOfALargerFile_AsksInFileOffsets()
+        => WithView("{\"skip\": 0}\n{\"a\": 1}\n", (vm, _) =>
         {
-            try
-            {
-                await RevealAsync(vm, ByteRange.At(At("42")));
-                vm.ShowSelectionInText();
+            vm.ShowOffsetInText(6);
 
-                Assert.Equal("42", TextOf(requested));
-            }
-            finally
-            {
-                RawJumpService.Requested -= Capture;
-            }
-        });
-    }
+            Assert.Equal(ByteRange.At(12 + 6), Assert.Single(navigation.ShownInText));
+            return Task.CompletedTask;
+        }, new ByteRange(12, 8));
 
     /// <summary>
     /// A reveal past what the index covers waits for it, and until then there is nothing for a

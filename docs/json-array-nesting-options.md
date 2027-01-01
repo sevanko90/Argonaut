@@ -64,7 +64,7 @@ Render a whitespace-collapsed slice of the container's raw bytes, hard-capped at
 
 ### B — Drill-down: click the cell, open that container as its own table
 
-The machinery exists — `ArrayTableService.Request(new ArrayTableRequest(path, offset, length,
+The machinery exists — `IDocumentNavigation.OpenArrayTable(new ArrayTableRequest(path, offset, length,
 originPath))`, and a token hands over offset and length for free. Cost is one sub-range session,
 independent of the parent's size.
 

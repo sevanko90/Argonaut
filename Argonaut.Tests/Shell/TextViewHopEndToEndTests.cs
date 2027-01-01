@@ -1,9 +1,11 @@
 using System.Text;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
+using Argonaut.Engine.Hints;
 using Argonaut.Engine.Settings;
 using Argonaut.Features.Hex;
 using Argonaut.Features.Json;
+using Argonaut.Features.Json.ArrayTable;
 using Argonaut.Features.Raw;
 using Argonaut.Shell;
 using Argonaut.Tests.Support;
@@ -53,6 +55,43 @@ public sealed class TextViewHopEndToEndTests
         {
             await shell.CloseFileAsync();
             File.Delete(path);
+        }
+    }
+
+    /// <summary>A document's requests to leave it go to the shell that loaded it, and no other.</summary>
+    [Fact]
+    public async Task ADocumentsRequests_ReachOnlyTheShellThatLoadedIt()
+    {
+        byte[] json = Encoding.UTF8.GetBytes("""{"items": [1, 2, 3]}""");
+        MainWindowViewModel Shell() => new(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var asked = Shell();
+        var other = Shell();
+        try
+        {
+            await asked.OpenBytesAsync(json, "asked.json", "a document");
+            await other.OpenBytesAsync(json, "other.json", "a document");
+            var untouched = other.CurrentDocument;
+
+            var document = Assert.IsType<JsonViewModel>(asked.CurrentDocument);
+            await document.IndexingTask;
+            document.RequestArrayTable("{\"items\": ".Length);
+            await HeadlessUi.WaitUntilAsync(() => asked.CurrentDocument is JsonArrayTableViewModel);
+
+            await asked.SwitchViewAsync(FileTypeDetector.FileKind.Json);
+            Assert.IsType<JsonViewModel>(asked.CurrentDocument).ShowOffsetInText(0);
+            await HeadlessUi.WaitUntilAsync(() => asked.CurrentDocument is RawViewModel);
+
+            Assert.IsType<RawViewModel>(asked.CurrentDocument)
+                .OpenDecodedValue(new ExpandedValue(ExpandedKind.Json, json, "decoded"));
+            await HeadlessUi.WaitUntilAsync(() => asked.FileName == "decoded");
+
+            Assert.Same(untouched, other.CurrentDocument);
+            Assert.Equal("other.json", other.FileName);
+        }
+        finally
+        {
+            await asked.CloseFileAsync();
+            await other.CloseFileAsync();
         }
     }
 

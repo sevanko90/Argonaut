@@ -157,6 +157,7 @@ public sealed class NdJsonViewModel : IndexedDocumentViewModel, IByteRangeNaviga
     private readonly SchemaBindings schemaBindings;
     private readonly JsonSchemaCatalog schemaCatalog;
     private readonly ISystemLauncher? launcher;
+    private readonly IDocumentNavigation? navigation;
     private readonly LineNumberingPreference? lineNumbers;
     private readonly SchemaCatalogMeasurement? catalogMeasurement;
 
@@ -169,9 +170,13 @@ public sealed class NdJsonViewModel : IndexedDocumentViewModel, IByteRangeNaviga
     /// hints offer; null opens none.</param>
     /// <param name="schemaMatcher">Measures the catalog against the first line - ranking the
     /// schema list and choosing a schema to bind unasked; null measures nothing.</param>
+    /// <param name="navigation">Handed to each line's nested tree, for its requests to leave the
+    /// document; null leaves them unanswered.</param>
     public NdJsonViewModel(JsonViewSettings viewSettings, SchemaBindings schemaBindings, JsonSchemaCatalog schemaCatalog,
-        LineNumberingPreference? lineNumbers = null, ISystemLauncher? launcher = null, ISchemaMatcher? schemaMatcher = null)
+        LineNumberingPreference? lineNumbers = null, ISystemLauncher? launcher = null, ISchemaMatcher? schemaMatcher = null,
+        IDocumentNavigation? navigation = null)
     {
+        this.navigation = navigation;
         this.launcher = launcher;
         this.lineNumbers = lineNumbers;
         this.viewSettings = viewSettings;
@@ -484,7 +489,7 @@ public sealed class NdJsonViewModel : IndexedDocumentViewModel, IByteRangeNaviga
     private async Task LoadSelectedLineJsonAsync(long requestId, FileLineSpan lineSpan)
     {
         var trimmed = LineReader.TrimTrailingNewline(this.Bytes!, lineSpan);
-        var jsonViewModel = new JsonViewModel(viewSettings, schemaBindings, schemaCatalog, launcher) { DefaultExpandDepth = DefaultExpandDepth };
+        var jsonViewModel = new JsonViewModel(viewSettings, schemaBindings, schemaCatalog, launcher, navigation: navigation) { DefaultExpandDepth = DefaultExpandDepth };
         try
         {
             await jsonViewModel.LoadAsync(Origin!, trimmed.Offset, trimmed.Length);

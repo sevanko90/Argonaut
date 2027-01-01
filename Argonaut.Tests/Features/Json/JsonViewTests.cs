@@ -1,3 +1,4 @@
+using Avalonia.Interactivity;
 using System.Text;
 using Argonaut.Engine.Indexing.Trees;
 using Argonaut.Features.Json;
@@ -26,12 +27,14 @@ public sealed class JsonViewTests : IDisposable
 {
     private readonly string path = Path.Combine(Path.GetTempPath(), $"view-{Guid.NewGuid():N}.json");
 
+    private readonly RecordingDocumentNavigation navigation = new();
+
     public void Dispose() => File.Delete(path);
 
     private async Task WithView(string json, Func<Window, JsonViewModel, TreeSurface, Task> body)
     {
         File.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
-        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog(), navigation: navigation);
         var window = new Window { Width = 900, Height = 500 };
         try
         {
@@ -118,7 +121,7 @@ public sealed class JsonViewTests : IDisposable
     /// <summary>A JWT's chip opens a card over the tree with its header and claims as a tree of
     /// their own; a click elsewhere closes it and lets the preview go.</summary>
     [AvaloniaFact]
-    public Task ClickingAJwtChipOpensACardWithItsClaims() => WithView($$"""{"token":"{{Jwt()}}"}""", async (window, vm, surface) =>
+    public Task ClickingAJwtChipOpensACardWithItsClaims_ThatOpensAsADocument() => WithView($$"""{"token":"{{Jwt()}}"}""", async (window, vm, surface) =>
     {
         int index = surface.RealizedRows.ToList().FindIndex(r => r.Shape == TreeRowShape.Leaf);
         var chip = surface.LinkBounds(index)!.Value;
@@ -135,8 +138,9 @@ public sealed class JsonViewTests : IDisposable
         Assert.True(preview.IsTree);
         Assert.Equal("JWT · header and claims", preview.Title);
 
-        card.Close();
+        card.FindControl<Button>("OpenButton")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await PumpAsync();
+        Assert.Equal("JWT · header and claims", Assert.Single(navigation.OpenedDocuments).DisplayName);
         Assert.Null(card.ShownPreview);
     });
 

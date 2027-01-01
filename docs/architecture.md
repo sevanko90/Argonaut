@@ -279,10 +279,14 @@ them). Keep this in sync when the ownership chain changes.
 - **Showing one node in the text view** is that switch with the range picked for the user.  The
   JSON view's node menu (right-click) has "Show in text view", and a display-truncated value (see
   `MaxDisplayTextLength` above) ends in a "view in raw" link (`ViewInRawLink`, from
-  `JsonTreePainter`); both raise `RawJumpService.Request(range)` - the same view-to-shell
-  decoupling `ToastService` uses, so `JsonView` never needs a reference back to
-  `MainWindowViewModel`. `MainWindow` is the sole subscriber and forwards straight into
-  `RevealInTextViewAsync`, which switches with that range in place of the carried selection.
+  `JsonTreePainter`); both ask `IDocumentNavigation.ShowInTextView(range)`, which
+  `MainWindowViewModel` answers with `RevealInTextViewAsync`: it switches with that range in place of the carried selection.
+
+- **Leaving a document goes through `IDocumentNavigation`** (`Ui/Documents/Navigation`): its bytes
+  in the text view, an array as a table, a decoded value as a document. The shell implements it and
+  passes itself with each load (`DocumentViewCatalog.LoadAsync`), so a request reaches the host the
+  document was opened in. A view never calls it: it asks its view model. Tests pass
+  `RecordingDocumentNavigation`.
 
 ## Views ↔ view models
 
@@ -295,8 +299,7 @@ them). Keep this in sync when the ownership chain changes.
   session covering exactly the array's `[`…`]` bytes — so it shares nothing with the JSON
   document it was opened from, which is required rather than tidy, since the shell disposes the
   outgoing document before publishing this one. Entered explicitly from a JSON array row's
-  "view as table" link (raised through `ArrayTableService`, with `MainWindow` the sole
-  subscriber — the same view-to-shell decoupling as `RawJumpService`) and published like a diff:
+  "view as table" link (asked for through `IDocumentNavigation`) and published like a diff:
   directly, with `FileKind.Unknown`, never via `DocumentViewCatalog`. It reuses the
   shared grid types (`TableStructure`, `TableCell`, `TableRow`, in `Ui/TableGrid`) plus its own
   `JsonArrayRowCollection`, and renders through the same grid `CsvView` does: `TableSurface`, a

@@ -18,9 +18,6 @@ namespace Argonaut.Tests.Features.Json.ArrayTable;
 /// JsonArrayTableSession over the raised range and checks it indexes as a whole JSON document
 /// with the expected elements. An off-by-one on either bracket surfaces as a JsonReaderException
 /// out of that indexer, which is exactly the failure this is guarding against.
-///
-/// The static ArrayTableService event is safe to use here because this assembly disables test
-/// parallelization (see AssemblyInfo.cs); every subscription is still removed in a finally.
 /// </summary>
 public class JsonArrayTableEntryPointTests
 {
@@ -38,21 +35,17 @@ public class JsonArrayTableEntryPointTests
     private static async Task WithRequestForAsync(string json, long arrayStart, Func<ArrayTableRequest?, Task> assert)
     {
         string path = WriteTempJson(json);
-        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
-        ArrayTableRequest? captured = null;
-        void Capture(ArrayTableRequest r) => captured = r;
-
-        ArrayTableService.Requested += Capture;
+        var navigation = new RecordingDocumentNavigation();
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog(), navigation: navigation);
         try
         {
             await vm.LoadAsync(path);
             await vm.IndexingTask;
             vm.RequestArrayTable(arrayStart);
-            await assert(captured);
+            await assert(navigation.ArrayTables.Count == 0 ? null : Assert.Single(navigation.ArrayTables));
         }
         finally
         {
-            ArrayTableService.Requested -= Capture;
             vm.Dispose();
             File.Delete(path);
         }
@@ -189,11 +182,8 @@ public class JsonArrayTableEntryPointTests
 
         byte[] json = Encoding.UTF8.GetBytes(sb.ToString());
         var growing = new GrowingByteSource(json, initiallyAvailable: json.Length);
-        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
-        ArrayTableRequest? captured = null;
-        void Capture(ArrayTableRequest r) => captured = r;
-
-        ArrayTableService.Requested += Capture;
+        var navigation = new RecordingDocumentNavigation();
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog(), navigation: navigation);
         try
         {
             await vm.LoadAsync(new GrowingByteOrigin(growing));
@@ -201,12 +191,10 @@ public class JsonArrayTableEntryPointTests
 
             vm.RequestArrayTable(0);
 
-            Assert.NotNull(captured);
-            Assert.Equal(json.Length, captured!.Value.Length);
+            Assert.Equal(json.Length, Assert.Single(navigation.ArrayTables).Length);
         }
         finally
         {
-            ArrayTableService.Requested -= Capture;
             growing.Seal();
             vm.Dispose();
         }
@@ -223,11 +211,8 @@ public class JsonArrayTableEntryPointTests
         int lineOffset = json.IndexOf("{\"items\"", StringComparison.Ordinal);
         int lineLength = json.IndexOf('\n', lineOffset) - lineOffset;
 
-        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog());
-        ArrayTableRequest? captured = null;
-        void Capture(ArrayTableRequest r) => captured = r;
-
-        ArrayTableService.Requested += Capture;
+        var navigation = new RecordingDocumentNavigation();
+        var vm = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), TestSchemas.Catalog(), navigation: navigation);
         try
         {
             await vm.LoadAsync(path, lineOffset, lineLength);
@@ -236,11 +221,10 @@ public class JsonArrayTableEntryPointTests
             Assert.False(vm.SupportsArrayTable);
 
             vm.RequestArrayTable("{\"items\":".Length); // the "items" array within the line
-            Assert.Null(captured);
+            Assert.Empty(navigation.ArrayTables);
         }
         finally
         {
-            ArrayTableService.Requested -= Capture;
             vm.Dispose();
             File.Delete(path);
         }

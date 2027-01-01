@@ -24,6 +24,7 @@ using Argonaut.Features.NdJson;
 using Argonaut.Features.Raw;
 using Argonaut.Features.Xml;
 using Argonaut.Ui.Documents;
+using Argonaut.Ui.Documents.Navigation;
 using Argonaut.Ui.Documents.Numbering;
 using Argonaut.Ui.Launching;
 
@@ -46,7 +47,7 @@ public sealed record DocumentViewOption(FileTypeDetector.FileKind Kind, string D
 /// </summary>
 public sealed class DocumentViewCatalog
 {
-    private readonly (Func<IDocumentViewModel> Create,
+    private readonly (Func<IDocumentNavigation?, IDocumentViewModel> Create,
         Func<IDocumentViewModel, FileTypeDetector.FileKind, IByteOrigin, IProgressReporter, Task> Load) [] registrations;
 
     // Display order doubles as the source of display names - one FileKind can only ever mean
@@ -103,13 +104,13 @@ public sealed class DocumentViewCatalog
 
         registrations =
         [
-            (() => new JsonViewModel(jsonView, schemaBindings, schemaCatalog, launcher, schemaMatcher), (vm, _, o, r) => ((JsonViewModel)vm).LoadAsync(o, r)),
-            (() => new NdJsonViewModel(jsonView, schemaBindings, schemaCatalog, lineNumbers, launcher, schemaMatcher), (vm, _, o, r) => ((NdJsonViewModel)vm).LoadAsync(o, r)),
-            (() => new XmlViewModel(xmlView, launcher), (vm, _, o, r) => ((XmlViewModel)vm).LoadAsync(o, r)),
-            (() => new CsvViewModel(lineNumbers, exportDestination), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
-            (() => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher, formatters: formatters, syntaxCheckers: syntaxCheckers), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
-            (() => new HexViewModel(exportActions, hexView, structDefinitions, recentStructs), (vm, _, o, _) => ((HexViewModel)vm).LoadAsync(o)),
-            (() => new ImageViewModel(exportActions), (vm, _, o, _) => ((ImageViewModel)vm).LoadAsync(o)),
+            (navigation => new JsonViewModel(jsonView, schemaBindings, schemaCatalog, launcher, schemaMatcher, navigation), (vm, _, o, r) => ((JsonViewModel)vm).LoadAsync(o, r)),
+            (navigation => new NdJsonViewModel(jsonView, schemaBindings, schemaCatalog, lineNumbers, launcher, schemaMatcher, navigation), (vm, _, o, r) => ((NdJsonViewModel)vm).LoadAsync(o, r)),
+            (navigation => new XmlViewModel(xmlView, launcher, navigation), (vm, _, o, r) => ((XmlViewModel)vm).LoadAsync(o, r)),
+            (_ => new CsvViewModel(lineNumbers, exportDestination), (vm, k, o, r) => ((CsvViewModel)vm).LoadAsync(o, k == FileTypeDetector.FileKind.Tsv ? (byte)'\t' : (byte)',', r)),
+            (navigation => new RawViewModel(rawView, lineNumbers: lineNumbers, recipes: recipes, launcher: launcher, formatters: formatters, syntaxCheckers: syntaxCheckers, navigation: navigation), (vm, _, o, r) => ((RawViewModel)vm).LoadAsync(o, r)),
+            (_ => new HexViewModel(exportActions, hexView, structDefinitions, recentStructs), (vm, _, o, _) => ((HexViewModel)vm).LoadAsync(o)),
+            (_ => new ImageViewModel(exportActions), (vm, _, o, _) => ((ImageViewModel)vm).LoadAsync(o)),
         ];
         kindToRegistration = BuildMap();
     }
@@ -129,7 +130,7 @@ public sealed class DocumentViewCatalog
 
             for (int i = 0; i < registrations.Length; i++)
             {
-                using var probe = registrations[i].Create();
+                using var probe = registrations[i].Create(null);
                 if (probe.CanHandleFileType(kind))
                 {
                     map[kind] = i;
@@ -148,13 +149,13 @@ public sealed class DocumentViewCatalog
     /// replace the window's document), and anything else in the raw view. Settings are its own,
     /// never the user's.
     /// </summary>
-    public async Task<IDocumentViewModel> LoadHostedAsync(FileTypeDetector.FileKind kind, IByteOrigin origin)
+    public async Task<IDocumentViewModel> LoadHostedAsync(FileTypeDetector.FileKind kind, IByteOrigin origin, IDocumentNavigation? navigation = null)
     {
         switch (kind)
         {
             case FileTypeDetector.FileKind.Json:
             {
-                var json = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), schemaCatalog, launcher)
+                var json = new JsonViewModel(new JsonViewSettings(), new SchemaBindings(), schemaCatalog, launcher, navigation: navigation)
                 {
                     ExpandsFully = true,
                     OffersArrayTable = false,
@@ -164,13 +165,13 @@ public sealed class DocumentViewCatalog
 
             case FileTypeDetector.FileKind.Xml:
             {
-                var xml = new XmlViewModel(new XmlViewSettings(), launcher) { ExpandsFully = true };
+                var xml = new XmlViewModel(new XmlViewSettings(), launcher, navigation) { ExpandsFully = true };
                 return await Loaded(xml, xml.LoadAsync(origin));
             }
 
             default:
             {
-                var raw = new RawViewModel(new RawViewSettings(), launcher: launcher);
+                var raw = new RawViewModel(new RawViewSettings(), launcher: launcher, navigation: navigation);
                 return await Loaded(raw, raw.LoadAsync(origin));
             }
         }
@@ -191,10 +192,14 @@ public sealed class DocumentViewCatalog
     }
 
     /// <summary>Builds and loads the document view model registered for <paramref name="kind"/>.</summary>
-    public async Task<IDocumentViewModel> LoadAsync(FileTypeDetector.FileKind kind, IByteOrigin origin, IProgressReporter reporter)
+    /// <param name="navigation">The host the document belongs to, which its requests to leave it
+    /// reach. Given per load rather than to the catalog, so hosts can share one; null leaves them
+    /// unanswered.</param>
+    public async Task<IDocumentViewModel> LoadAsync(FileTypeDetector.FileKind kind, IByteOrigin origin, IProgressReporter reporter,
+        IDocumentNavigation? navigation = null)
     {
         var registration = registrations[kindToRegistration[kind]];
-        var vm = registration.Create();
+        var vm = registration.Create(navigation);
         await registration.Load(vm, kind, origin, reporter);
         return vm;
     }

@@ -136,6 +136,51 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSaveButton_OffersSaveAs_WhenThereIsNothingToSave()
+    {
+        var tab = await OpenAsync("a.log", "one\ntwo\n");
+        await WaitUntilAsync(() => tab.CanSaveAs);
+        await PumpAsync();
+        var save = Named<Button>("SaveFileButton");
+        Assert.True(save.IsEffectivelyEnabled);
+        Assert.StartsWith("Save As", (string?)ToolTip.GetTip(save));
+
+        var raw = (RawViewModel)tab.CurrentDocument!;
+        raw.SetEditing(true);
+        raw.TypeText("x");
+        await PumpAsync();
+
+        Assert.StartsWith("Save changes", (string?)ToolTip.GetTip(save));
+    }
+
+    /// <summary>The pointer on a tab is on its way to the close button, which is when it matters
+    /// most that the tab has unsaved work.</summary>
+    [Fact]
+    public async Task ATabKeepsItsUnsavedMark_UnderThePointer()
+    {
+        await OpenAsync("a.json", "{}");
+        var tab = await OpenAsync("b.log", "one\n");
+        await tab.CurrentDocument!.IndexingTask;
+        await PumpAsync();
+        var item = window.GetVisualDescendants().OfType<Border>().Single(border => border.Classes.Contains("tab") && border.DataContext == tab);
+        var mark = item.GetVisualDescendants().OfType<Avalonia.Controls.Shapes.Ellipse>().Single(shape => shape.Classes.Contains("unsaved"));
+        Assert.False(mark.IsEffectivelyVisible);
+
+        var raw = (RawViewModel)tab.CurrentDocument!;
+        raw.SetEditing(true);
+        raw.TypeText("x");
+        ViewModel.CycleTab(1);
+        await PumpAsync();
+        var close = item.GetVisualDescendants().OfType<Button>().Single();
+        Assert.Equal(0, close.Opacity);
+
+        ((IPseudoClasses)item.Classes).Set(":pointerover", true);
+
+        Assert.True(mark.IsEffectivelyVisible && mark.Opacity == 1);
+        Assert.Equal(1, close.Opacity);
+    }
+
+    [Fact]
     public async Task ATabComesBackScrolledWhereItWasLeft()
     {
         var log = await OpenAsync("a.log", string.Join('\n', Enumerable.Range(1, 2000).Select(static i => $"line {i}")));

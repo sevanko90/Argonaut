@@ -2585,6 +2585,13 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// writing an unedited document to a new file is a copy, and a reasonable thing to want.</summary>
     public bool CanSaveAs => !isSaving && currentDocument is ISaveableDocument { CanSave: true };
 
+    /// <summary>What the save button does now: see <see cref="SaveOrSaveAsAsync"/>.</summary>
+    public string SaveToolTip => CanSave ? "Save changes (Ctrl+S / Cmd+S)" : "Save As… (Ctrl+Shift+S / Cmd+Shift+S)";
+
+    /// <summary>The save button: saves the changes, or, when there are none, asks where to save a
+    /// copy. Ctrl/Cmd+S is not this - pressed out of habit, it must not open a dialog.</summary>
+    public Task<bool> SaveOrSaveAsAsync() => CanSave ? SaveAsync() : SaveAsAsync();
+
     /// <summary>
     /// Saves the current document over its file, or asks where to put it when it has none (a
     /// paste). True when the document was saved, or had nothing to save; false when the user
@@ -2872,6 +2879,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         OnPropertyChanged(nameof(HasUnsavedChanges));
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(CanSaveAs));
+        OnPropertyChanged(nameof(SaveToolTip));
         OnPropertyChanged(nameof(HasUnsavedWork));
     }
 

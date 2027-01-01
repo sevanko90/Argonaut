@@ -441,6 +441,21 @@ public sealed class SaveTests : IDisposable
 
     /// <summary>The split button's two halves: Save needs something to save, Save As only needs a
     /// document ready to write - so on a clean document the dropdown works and Save does not.</summary>
+    [Theory]
+    [InlineData(true, "notes.txt")]
+    [InlineData(false, "copy.txt")]
+    public async Task TheSaveButton_SavesChanges_AndAsksWhereToSaveACopyWithoutAny(bool edited, string savedTo)
+    {
+        var harness = new Harness();
+        await harness.Shell.OpenPathAsync(WriteFile());
+        harness.Document.HasUnsavedChanges = edited;
+        harness.PickedPath = Path.Combine(tempDir, "copy.txt");
+
+        Assert.True(await harness.Shell.SaveOrSaveAsAsync());
+
+        Assert.Equal(savedTo, Path.GetFileName(Assert.Single(harness.Document.SavedTo).LocationText()));
+    }
+
     [Fact]
     public async Task SaveNeedsChanges_ButSaveAsDoesNot()
     {

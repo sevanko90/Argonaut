@@ -34,21 +34,11 @@
             <Setter Property="Foreground" Value="{DynamicResource AppAccentBrush}" />
         </Style>
 
-        <!-- One place at the end for two things: the dot of unsaved work, which gives way to the
-             close button under the pointer. Faded rather than collapsed, so no tab changes width. -->
-        <Style Selector="Border.tab Ellipse.unsaved">
-            <Setter Property="Opacity" Value="0" />
-        </Style>
-        <Style Selector="Border.tab.edited Ellipse.unsaved">
-            <Setter Property="Opacity" Value="1" />
-        </Style>
-        <Style Selector="Border.tab:pointerover Ellipse.unsaved">
-            <Setter Property="Opacity" Value="0" />
-        </Style>
+        <!-- Faded rather than collapsed, so no tab changes width under the pointer. -->
         <Style Selector="Border.tab Button.close">
             <Setter Property="Opacity" Value="0" />
         </Style>
-        <Style Selector="Border.tab.active:not(.edited) Button.close, Border.tab:pointerover Button.close">
+        <Style Selector="Border.tab.active Button.close, Border.tab:pointerover Button.close">
             <Setter Property="Opacity" Value="1" />
         </Style>
     </UserControl.Styles>
@@ -73,7 +63,6 @@
                                 <Panel>
                                     <Border Classes="tab"
                                             Classes.active="{Binding IsActive}"
-                                            Classes.edited="{Binding HasUnsavedWork}"
                                             Height="34"
                                             PointerPressed="OnTabPressed"
                                             AutomationProperties.Name="{Binding Label}"
@@ -86,10 +75,13 @@
                                                        MaxWidth="170"
                                                        TextTrimming="CharacterEllipsis"
                                                        VerticalAlignment="Center" />
+                                            <!-- Unsaved work. Beside the close button rather than in its
+                                                 place, as closing is when it matters. -->
+                                            <Ellipse Classes="unsaved" Width="7" Height="7"
+                                                     VerticalAlignment="Center"
+                                                     IsVisible="{Binding HasUnsavedWork}"
+                                                     Fill="{DynamicResource AppMutedTextBrush}" />
                                             <Panel Width="20">
-                                                <Ellipse Classes="unsaved" Width="7" Height="7"
-                                                         IsHitTestVisible="False"
-                                                         Fill="{DynamicResource AppMutedTextBrush}" />
                                                 <Button Classes="tool close"
                                                         Click="OnCloseTab"
                                                         MinHeight="0" Width="20" Height="20" Padding="0"

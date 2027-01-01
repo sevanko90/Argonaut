@@ -737,7 +737,7 @@ public partial class MainWindow : Window
 
     private async void OnSaveFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await Tab.SaveAsync();
+        await Tab.SaveOrSaveAsAsync();
     }
 
     /// <summary>

@@ -284,17 +284,18 @@
                     </Button>
                     <!-- A split button made of two, rather than Avalonia's SplitButton: that control
                          disables its dropdown along with its primary half, and here the halves must
-                         differ - Save needs unsaved changes, Save As only a document ready to write. -->
+                         differ - a menu that is always there, and a button that does what there is
+                         to do: save the changes, or with none, save a copy somewhere. -->
                     <StackPanel x:Name="SaveButtons"
                                 Orientation="Horizontal"
                                 VerticalAlignment="Center"
                                 IsVisible="{Binding IsSaveAvailable}">
                         <Button x:Name="SaveFileButton"
                                 Classes="tool icononly"
-                                IsEnabled="{Binding CanSave}"
+                                IsEnabled="{Binding CanSaveAs}"
                                 Click="OnSaveFile"
                                 CornerRadius="6,0,0,6"
-                                ToolTip.Tip="Save changes (Ctrl+S / Cmd+S)">
+                                ToolTip.Tip="{Binding SaveToolTip}">
                             <icons:LucideIcon Data="{StaticResource Icon.Save}" />
                         </Button>
                         <Button x:Name="SaveOptionsButton"

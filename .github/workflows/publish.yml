@@ -120,9 +120,9 @@ jobs:
           # vpk also writes RELEASES*/assets.*.json (legacy Squirrel compat / vpk's own
           # local pack bookkeeping - neither read by GithubSource) and a portable .zip
           # (redundant with the plain zip already attached above) - none of those are
-          # needed on the release itself.
+          # needed on the release itself. Nor is the Windows Setup.exe: see package-windows.ps1.
           files: |
-            dist/velopack/*.exe
+            dist/velopack/*.msi
             dist/velopack/*.pkg
             dist/velopack/*.nupkg
             dist/velopack/releases.*.json

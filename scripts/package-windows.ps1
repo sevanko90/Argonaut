@@ -1,6 +1,12 @@
-# Publishes Argonaut and packs it into a Velopack release for Windows: a Setup.exe installer
+# Publishes Argonaut and packs it into a Velopack release for Windows: an .msi installer
 # and a .nupkg update payload (see docs/velopack-auto-update-plan.md). `vpk pack` handles the
 # Squirrel-style install layout itself; there is no hand-assembly step like macOS's .app bundle.
+#
+# The installer people get is the .msi. vpk also writes a Setup.exe, which is not attached to
+# releases: it is a small unsigned program that unpacks another, and Defender's machine learning
+# has taken it for a trojan (Wacatac.B!ml) where it passes the .msi and the app itself. Installed
+# either way, the app updates itself alike. Per user, so installing needs no administrator and the
+# app lands where Setup.exe puts it.
 #
 # Usage: scripts/package-windows.ps1 [-Rid win-x64] [-Version 1.4.0]
 #   Version must be a clean SemVer (e.g. 1.4.0, no leading 'v') when packing for release;
@@ -65,7 +71,9 @@ vpk pack `
     --mainExe "$AppName.exe" `
     --icon (Join-Path $RootDir "Argonaut/Assets/Icon/argonaut.ico") `
     --delta None `
+    --msi `
+    --instLocation PerUser `
     --outputDir $VelopackOutDir `
     -r $Rid
 
-Write-Host "Done: $VelopackOutDir (Setup.exe, .nupkg, release feed)"
+Write-Host "Done: $VelopackOutDir (.msi, .nupkg, release feed)"

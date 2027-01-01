@@ -28,7 +28,7 @@ public sealed class TextViewHopEndToEndTests
         string path = Path.Combine(Path.GetTempPath(), $"hop-{Guid.NewGuid():N}.json");
         File.WriteAllText(path, json);
 
-        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog());
         try
         {
             await shell.OpenPathAsync(path);
@@ -64,7 +64,7 @@ public sealed class TextViewHopEndToEndTests
     public async Task ADocumentsRequests_ReachOnlyTheShellThatLoadedIt()
     {
         byte[] json = Encoding.UTF8.GetBytes("""{"items": [1, 2, 3]}""");
-        DocumentTabViewModel Shell() => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        DocumentTabViewModel Shell() => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog());
         var asked = Shell();
         var other = Shell();
         try
@@ -109,7 +109,7 @@ public sealed class TextViewHopEndToEndTests
         // Switching back from Hex starts the shell's line-ending count, which close cancels but does
         // not join; a fake keeps that background read of the file from racing the delete below on
         // Windows.
-        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
             lineEndings: new FakeLineEndingDetector());
         try
         {

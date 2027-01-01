@@ -39,7 +39,7 @@ public sealed class StartupArguments
         Error = error;
     }
 
-    /// <summary>The positional arguments, in order: one file, or two to compare.</summary>
+    /// <summary>The positional arguments, in order: the files to open.</summary>
     public IReadOnlyList<string> Paths { get; }
 
     /// <summary><c>--lines</c>: open just these lines of the file.</summary>

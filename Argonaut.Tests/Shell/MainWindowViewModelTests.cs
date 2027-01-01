@@ -9,7 +9,10 @@ namespace Argonaut.Tests.Shell;
 public sealed class MainWindowViewModelTests
 {
     private static MainWindowViewModel CreateViewModel(ISettingsStore settings)
-        => new(settings, TestTabs.Create(settings, TestSchemas.Catalog(), _ => Task.FromResult(true)));
+    {
+        var shared = new SharedTabState(settings);
+        return new(settings, shared.Tabs, shared.SavedSources, () => TestTabs.Create(settings, TestSchemas.Catalog(), shared: shared));
+    }
 
     [Fact]
     public void ToggleTheme_CyclesSystemLightDark()

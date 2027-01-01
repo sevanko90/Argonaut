@@ -9,7 +9,7 @@ range, with nothing outside it reachable.
 **Argument parsing.** `App.OnFrameworkInitializationCompleted` already filters `-`-prefixed args
 out of the positional paths, so a flag breaks nothing today. A small `StartupRequest` parser
 (`Shell`) turns `--lines A-B` (also `A-`, `A`, `--bytes A-B`, and `1m`/`2.5m` suffixes)
-into a request that `MainWindow.OpenInitialFileAsync` carries. The macOS `Activated` path is
+into a request that `MainWindowViewModel.OpenStartupAsync` carries. The macOS `Activated` path is
 not involved: the range only ever comes from argv.
 
 **Line number to byte offset.** No index we have answers "where does line N start" before a

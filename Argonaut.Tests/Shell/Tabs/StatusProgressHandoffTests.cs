@@ -98,7 +98,7 @@ public sealed class StatusProgressHandoffTests : IDisposable
         var document = new FakeDocument { FilePath = path, StatusDetail = "12,345 tokens indexed so far" };
 
         IProgressReporter? reporter = null;
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), documentLoader: (_, _, r) =>
         {
             reporter = r;
             return Task.FromResult<IDocumentViewModel>(document);
@@ -130,7 +130,7 @@ public sealed class StatusProgressHandoffTests : IDisposable
         var board = new ProgressBoard(TimeProvider.System);
 
         IProgressReporter? reporter = null;
-        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true), documentLoader: (_, _, r) =>
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), documentLoader: (_, _, r) =>
         {
             reporter = r;
             return Task.FromResult<IDocumentViewModel>(document);

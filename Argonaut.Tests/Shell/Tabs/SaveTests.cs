@@ -136,8 +136,6 @@ public sealed class SaveTests : IDisposable
 
         public List<string> Failures { get; } = new();
 
-        public int ReplaceConfirmations { get; private set; }
-
         public DocumentTabViewModel Shell { get; }
 
         public ProgressBoard Board { get; } = new(TimeProvider.System);
@@ -148,11 +146,6 @@ public sealed class SaveTests : IDisposable
         {
             LineEndings = new FakeLineEndingDetector { HoldsResults = holdLineEndings };
             Shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
-                _ =>
-                {
-                    ReplaceConfirmations++;
-                    return Task.FromResult(true);
-                },
                 readClipboardBytes: clipboard is null ? null : () => Task.FromResult<byte[]?>(clipboard),
                 documentLoader: (_, origin, _) =>
                 {
@@ -359,7 +352,7 @@ public sealed class SaveTests : IDisposable
     }
 
     [Fact]
-    public async Task OpeningAnotherFile_WithUnsavedChanges_AsksAboutThemInsteadOfReplace()
+    public async Task OpeningAnotherFile_WithUnsavedChanges_AsksAboutThem()
     {
         string first = WriteFile("first.txt");
         string second = WriteFile("second.txt");
@@ -370,7 +363,6 @@ public sealed class SaveTests : IDisposable
         await harness.Shell.OpenPathAsync(second);
 
         Assert.Contains("second.txt", Assert.Single(harness.Asked));
-        Assert.Equal(0, harness.ReplaceConfirmations);
         Assert.Equal(second, harness.Shell.FilePath);
     }
 

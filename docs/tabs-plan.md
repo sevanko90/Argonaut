@@ -25,7 +25,7 @@ Each tab is an independent copy of what the window holds today. `Engine` and the
 - **Sweeps:** the view model's constructor clears the response and unescaped folders. Per tab, that deletes files other tabs are reading. Move it to startup.
 - **Kept responses:** `DeleteResponse` only spares the response open in its own view model. It must check every tab.
 - **Saving over a file another tab reads** (excerpt, filter, diff side): fails on Windows, goes stale on macOS. Refuse and name the tab, and refuse opening a file while it is being saved.
-- **View switcher:** its two-way binding can push null or the other tab's view during a tab switch, which blanks it or re-indexes the file. Needs its own test.
+- **View switcher:** its two-way binding can push null or the other tab's view during a tab switch, which blanks it or re-indexes the file. Needs its own test. (Tested in step 4: the same list of views for every tab keeps the binding from doing it.)
 - **Find bar:** the term lives in the control. Move term and status into the tab.
 - **Leaks:** the shell subscribes to the shared line-numbering preference and never unsubscribes, which would keep closed tabs alive.
 - **Leaving a document** (text view, array table, decoded value) goes through `IDocumentNavigation`, handed over with each load. Each tab implements it, so a request reaches the tab it came from. `ToastService` stays static: toasts are window-wide.
@@ -34,7 +34,7 @@ Each tab is an independent copy of what the window holds today. `Engine` and the
 1. **Done:** replace the static navigation events with `IDocumentNavigation`. No visible change.
 2. **Done:** extract the tab view model, still one tab, no visible change.
 3. **Done:** lift shared state to the window: sweeps, saved sources, response deletion, save conflicts, unsubscribing on close. Tested with two tab view models and no new UI.
-4. **Tab host and strip:** screenshots first, then open routing, shortcuts and quit flow.
+4. **Done:** tab host and strip (attached tabs below the toolbar, chosen from screenshots), open routing, shortcuts and quit flow.
 5. **Measure and document:** several multi-GB files open and indexing at once, switch time, memory returned on close. Then `architecture.md`, `CLAUDE.md` and the website.
 
 ## Checks

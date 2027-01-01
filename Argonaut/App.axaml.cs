@@ -38,7 +38,7 @@ public partial class App : Application
     // DocumentTabViewModel (both sides bump openRequest / currentFilePath concurrently) and
     // the window never finishes coming up. Paths handled from desktop.Args are recorded here
     // and each is consumed (removed) the first time a matching Activated event arrives, so
-    // only genuine later "Open With" activations reach OpenInitialFileAsync.
+    // only genuine later "Open With" activations reach OpenFilesAsync.
     private readonly HashSet<string> startupArgPaths = new(StringComparer.OrdinalIgnoreCase);
 
     public App(IDiagnosticLog log)
@@ -118,9 +118,8 @@ public partial class App : Application
 
             log.Write($"desktop.Args = [{string.Join(", ", desktop.Args ?? [])}]");
 
-            // Up to two positional paths: `argonaut a.json b.json` opens a diff when both are
-            // JSON (see DocumentTabViewModel.OpenPathsAsync); a third or later positional arg is
-            // ignored. --lines/--bytes/--filter/--view shape how the first opens. Program has already answered
+            // Each positional path opens in a tab, except that two JSON files open as a comparison
+            // (see MainWindowViewModel.OpenPathsAsync). --lines/--bytes/--filter/--view shape how the first opens. Program has already answered
             // --help and a bad command line wherever there was a terminal to answer in; one that
             // reaches here is shown in the window (see MainWindow.OpenStartupAsync).
             var startup = StartupArguments.Parse(desktop.Args ?? []);
@@ -186,18 +185,19 @@ public partial class App : Application
 
         log.Write($"FileActivatedEventArgs.Files.Count = {fileArgs.Files.Count}");
 
-        var path = fileArgs.Files.FirstOrDefault()?.TryGetLocalPath();
-        log.Write($"Resolved local path: {path ?? "<null>"}");
-
-        if (path is null)
-            return;
-
-        if (startupArgPaths.Remove(Path.GetFullPath(path)))
+        var paths = new List<string>();
+        foreach (var file in fileArgs.Files)
         {
-            log.Write($"OnActivated: ignoring duplicate of startup arg '{path}'");
-            return;
+            if (file.TryGetLocalPath() is not { } path)
+                continue;
+
+            if (startupArgPaths.Remove(Path.GetFullPath(path)))
+                log.Write($"OnActivated: ignoring duplicate of startup arg '{path}'");
+            else
+                paths.Add(path);
         }
 
-        _ = mainWindow.OpenInitialFileAsync(path);
+        if (paths.Count > 0)
+            _ = mainWindow.OpenFilesAsync(paths);
     }
 }

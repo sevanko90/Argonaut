@@ -118,9 +118,10 @@
         </documents:FreshViewTemplate>
     </Window.DataTemplates>
 
-    <!-- Everything in the window is about the tab on show. -->
+    <!-- Everything here is about the tab on show, except the strip of them and the tabs' content. -->
     <Grid DataContext="{Binding ActiveTab}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
@@ -179,7 +180,6 @@
                         <Button Grid.Column="1"
                                 x:Name="CloseFileButton"
                                 Classes="tool"
-                                IsVisible="{Binding HasInput}"
                                 Click="OnCloseFile"
                                 MinHeight="0"
                                 Width="22" Height="22"
@@ -187,6 +187,13 @@
                                 Margin="6,0,0,0"
                                 HorizontalContentAlignment="Center"
                                 ToolTip.Tip="Close file">
+                            <!-- With the strip showing, each tab has its own. -->
+                            <Button.IsVisible>
+                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                    <Binding Path="HasInput" />
+                                    <Binding Path="!IsVisible" ElementName="TabStrip" />
+                                </MultiBinding>
+                            </Button.IsVisible>
                             <icons:LucideIcon Data="{StaticResource Icon.Close}" Size="13" />
                         </Button>
                         <!-- An excerpt's pill: which part of the file is open, rounded to stay short
@@ -317,68 +324,31 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" RowDefinitions="Auto,Auto,*">
-            <!-- The request pane: docked above whatever its request loaded, while the input is a
-                 request (or New request was chosen). -->
-            <requests:RequestEditorView Grid.Row="0"
-                                        x:Name="RequestPane"
-                                        DataContext="{Binding RequestEditor}"
-                                        IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <tabs:TabStripView Grid.Row="1" x:Name="TabStrip" x:DataType="shell:MainWindowViewModel" />
 
-            <Border Grid.Row="1"
-                    x:Name="FailureBanner"
-                    IsVisible="{Binding IsFailureBannerVisible}"
-                    Background="{DynamicResource AppPanelBackgroundBrush}"
-                    BorderBrush="{DynamicResource AppBorderBrush}"
-                    BorderThickness="0,0,0,1"
-                    Padding="16,8">
-                <Grid ColumnDefinitions="Auto,*,Auto">
-                    <Viewbox Grid.Column="0" Width="16" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
-                        <!-- Material "warning" -->
-                        <Path Fill="{DynamicResource AppDangerHoverBrush}"
-                              Data="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" />
-                    </Viewbox>
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding StatusText}"
-                               VerticalAlignment="Center"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource AppMutedTextBrush}" />
-                    <Button Grid.Column="2"
-                            x:Name="JumpToFailureLineButton"
-                            Content="Jump to line"
-                            IsVisible="{Binding CanJumpToFailureLocation}"
-                            Click="OnJumpToFailureLine"
-                            Classes="linklike"
-                            Margin="12,0,0,0"
-                            VerticalAlignment="Center"
-                            ToolTip.Tip="Jump to this location in the raw viewer" />
-                </Grid>
-            </Border>
+        <!-- Every tab's content, all of it in the window and only the active one visible: a document
+             view disposes its document when it leaves (see DocumentTabView). -->
+        <ItemsControl Grid.Row="2" x:Name="TabHost" x:DataType="shell:MainWindowViewModel" ItemsSource="{Binding Tabs}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <Panel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="tabs:DocumentTabViewModel">
+                    <tabs:DocumentTabView IsVisible="{Binding IsActive}" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
 
-            <ContentControl Grid.Row="2"
-                            x:Name="ContentArea"
-                            Content="{Binding CurrentDocument}" />
-
-            <requests:RequestFailureView Grid.Row="2"
-                                         DataContext="{Binding RequestEditor.Failure}"
-                                         IsVisible="{Binding $self.DataContext, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-            <TextBlock Grid.Row="2"
-                       Text="{x:Static tabs:DocumentTabViewModel.AwaitingResponseText}"
-                       IsVisible="{Binding IsAwaitingResponse}"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource AppMutedTextBrush}" />
-        </Grid>
-
-        <shell:EmptyStateView Grid.Row="1"
+        <shell:EmptyStateView Grid.Row="2"
                               x:Name="EmptyState"
                               IsVisible="{Binding IsEmptyStateVisible}" />
 
         <!-- Work in progress: shown only for operations that outlast ProgressBoard.ShowAfter, kept
              for at least ShowAtLeast, and faded rather than snapped away - so the everyday
              instant operations never flash it. The fade length matches ProgressBoard.FadeOut. -->
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 x:Name="ProgressCard"
                 Classes="progressCard"
                 Classes.shown="{Binding Progress.IsVisible}"
@@ -439,7 +409,7 @@
             </ItemsControl>
         </Border>
 
-        <Border Grid.Row="1"
+        <Border Grid.Row="2"
                 x:Name="ToastBorder"
                 IsVisible="False"
                 IsHitTestVisible="False"
@@ -467,7 +437,7 @@
             </StackPanel>
         </Border>
 
-        <Border Grid.Row="2"
+        <Border Grid.Row="3"
                 Background="{DynamicResource AppChromeBackgroundBrush}"
                 BorderBrush="{DynamicResource AppBorderBrush}"
                 BorderThickness="0,1,0,0"
@@ -516,7 +486,7 @@
                     </Button>
                     <ComboBox x:Name="ViewSwitcherComboBox"
                               IsVisible="{Binding IsFileOpen}"
-                              ItemsSource="{Binding AvailableViews}"
+                              ItemsSource="{x:Static shell:DocumentViewCatalog.Options}"
                               SelectedItem="{Binding SelectedView, Mode=TwoWay}"
                               DisplayMemberBinding="{Binding DisplayName}"
                               Classes="tool"

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Argonaut.Features.Hex.Structs;
 using Argonaut.Engine.Detection;
 using System.ComponentModel;
@@ -6,6 +7,7 @@ using System.Linq;
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Chrome;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -40,8 +42,8 @@ using Argonaut.Shell.Files;
 namespace Argonaut.Shell;
 
 /// <summary>
-/// Thin view over <see cref="MainWindowViewModel"/>: window-level input (find shortcuts,
-/// drag-and-drop), the file picker and replace-confirmation dialog (both need the window),
+/// Thin view over <see cref="MainWindowViewModel"/>: window-level input (tab and find shortcuts,
+/// drag-and-drop), the file picker and dialogs (which need the window),
 /// the toast overlay, and the Avalonia-specific reactions to the view model's theme mode
 /// (theme variant, toggle icon, tooltip). All file-open/close and status logic lives in the
 /// tab (<see cref="DocumentTabViewModel"/>).
@@ -52,6 +54,11 @@ public partial class MainWindow : Window
 
     /// <summary>The tab on show, which the toolbar, the shortcuts and everything opened act on.</summary>
     private DocumentTabViewModel Tab => viewModel.ActiveTab;
+
+    // The tab this window listens to: Tab, except while it moves from one to the next.
+    private DocumentTabViewModel tabOnShow;
+
+    private DocumentTabView? TabView => (TabHost.ContainerFromItem(Tab) as ContentPresenter)?.Child as DocumentTabView;
 
     private readonly UpdateService? updateService;
     private readonly ISettingsStore settings;
@@ -134,8 +141,7 @@ public partial class MainWindow : Window
             structDefinitions: structDefinitions,
             exportDestination: new PickedFileExport(PickCopyDestinationAsync, log));
 
-        var tab = new DocumentTabViewModel(settings, savedSources, lineNumbers, openTabs,
-            message => ConfirmDialog.Show(this, message),
+        DocumentTabViewModel CreateTab() => new(settings, savedSources, lineNumbers, openTabs,
             views,
             readClipboardBytes: ReadClipboardBytesAsync,
             pickSaveDestination: PickSaveDestinationAsync,
@@ -146,14 +152,17 @@ public partial class MainWindow : Window
             responseDownloader: responseDownloader,
             decodedFiles: decodedFiles,
             configLocations: configLocations,
-            filterFiles: new SelectionFilterFiles());
-        viewModel = new MainWindowViewModel(settings, tab);
+            filterFiles: new SelectionFilterFiles(),
+            openInNewTab: request => _ = viewModel!.OpenDocumentAsync(request));
+        viewModel = new MainWindowViewModel(settings, openTabs, savedSources, CreateTab);
         DataContext = viewModel;
+        TabStrip.DataContext = viewModel;
+        TabHost.DataContext = viewModel;
+        TabStrip.IsVisible = viewModel.ShowsTabStrip;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
-        Tab.PropertyChanged += OnTabPropertyChanged;
+        tabOnShow = Tab;
+        tabOnShow.PropertyChanged += OnTabPropertyChanged;
         savedSources.PropertyChanged += OnSavedSourcesChanged;
-        Tab.FindStatusChanged += status => FindBarControl.SetStatus(status);
-        Tab.FindBarResetRequested += () => FindBarControl.Reset();
 
         ToastService.Requested += ShowToast;
         ToastService.ActionRequested += ShowToast;
@@ -178,11 +187,11 @@ public partial class MainWindow : Window
         }
 
         EmptyState.ChooseFileRequested += async (_, _) => await BrowseForFile();
-        EmptyState.PasteRequested += async (_, _) => await Tab.PasteAsync();
-        EmptyState.NewDocumentRequested += async (_, _) => await Tab.NewDocumentAsync();
-        EmptyState.NewRequestRequested += async (_, _) => await Tab.NewRequestAsync();
+        EmptyState.PasteRequested += async (_, _) => await viewModel.PasteAsync();
+        EmptyState.NewDocumentRequested += async (_, _) => await viewModel.NewDocumentAsync();
+        EmptyState.NewRequestRequested += async (_, _) => await viewModel.NewRequestAsync();
         EmptyState.SetPasteAvailable(Tab.CanPaste);
-        EmptyState.OpenSavedSourceRequested += (_, id) => Tab.OpenSavedSource(id);
+        EmptyState.OpenSavedSourceRequested += async (_, id) => await viewModel.OpenSavedSourceAsync(id);
         EmptyState.ClearRecentRequested += (_, _) => savedSources.ClearRecent();
         EmptyState.ClearKeptResponsesRequested += (_, _) => savedSources.ClearKeptResponses();
         EmptyState.SetHasKeptResponses(savedSources.HasKeptResponses);
@@ -202,6 +211,7 @@ public partial class MainWindow : Window
 
         FindBarControl.FindRequested += (term, direction) => _ = Tab.FindAsync(term, direction);
         FindBarControl.ResetRequested += CloseFindBar;
+        FindBarControl.TermChanged += term => Tab.FindTerm = term;
 
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -357,6 +367,33 @@ public partial class MainWindow : Window
 
         if (e.PropertyName is null or nameof(MainWindowViewModel.ContentFontMode))
             ApplyContentFontMode(viewModel.ContentFontMode);
+
+        if (e.PropertyName is nameof(MainWindowViewModel.ShowsTabStrip))
+            TabStrip.IsVisible = viewModel.ShowsTabStrip;
+
+        if (e.PropertyName is nameof(MainWindowViewModel.ActiveTab))
+            FollowActiveTab();
+    }
+
+    /// <summary>What is bound follows the tab by itself; this is the rest.</summary>
+    private void FollowActiveTab()
+    {
+        tabOnShow.PropertyChanged -= OnTabPropertyChanged;
+        tabOnShow = Tab;
+        tabOnShow.PropertyChanged += OnTabPropertyChanged;
+
+        FindBarControl.Show(Tab.FindTerm, Tab.FindStatus);
+        ShowContentFontTip(viewModel.ContentFontMode);
+#if DEBUG
+        DetachInternalsInspector();
+#endif
+
+        // Once its view is there to take the focus and the strip has laid the tab out.
+        Dispatcher.UIThread.Post(() =>
+        {
+            TabStrip.Reveal(Tab);
+            TabView?.RestoreFocus();
+        }, DispatcherPriority.Input);
     }
 
     private void OnSavedSourcesChanged(object? sender, PropertyChangedEventArgs e)
@@ -375,6 +412,9 @@ public partial class MainWindow : Window
     {
         if (e.PropertyName is nameof(DocumentTabViewModel.CanChooseContentFont))
             ShowContentFontTip(viewModel.ContentFontMode);
+
+        if (e.PropertyName is nameof(DocumentTabViewModel.FindTerm) or nameof(DocumentTabViewModel.FindStatus))
+            FindBarControl.Show(Tab.FindTerm, Tab.FindStatus);
 
 #if DEBUG
         if (e.PropertyName is null or nameof(DocumentTabViewModel.CurrentDocument))
@@ -405,7 +445,7 @@ public partial class MainWindow : Window
                 return;
             }
 
-            await Tab.OpenStartupAsync(startup);
+            await viewModel.OpenStartupAsync(startup);
         }
         catch (Exception ex)
         {
@@ -430,20 +470,17 @@ public partial class MainWindow : Window
         return opened.Task;
     }
 
-    /// <param name="second">A second command-line path (e.g. `argonaut a.json b.json`), or
-    /// null for the single-file case. See <see cref="DocumentTabViewModel.OpenPathsAsync"/> for
-    /// how the pair decides between diff mode and opening <paramref name="first"/> alone.</param>
-    public async Task OpenInitialFileAsync(string? first, string? second = null)
+    /// <summary>Opens files the system handed over, each in a tab.</summary>
+    public async Task OpenFilesAsync(IReadOnlyList<string> paths)
     {
-        log.Write($"OpenInitialFileAsync: first={first}, second={second}");
+        log.Write($"OpenFilesAsync: [{string.Join(", ", paths)}]");
         try
         {
-            await Tab.OpenPathsAsync(first, second);
-            log.Write($"OpenInitialFileAsync completed, currentFilePath={Tab.FilePath ?? "<null>"}");
+            await viewModel.OpenPathsAsync(paths);
         }
         catch (Exception ex)
         {
-            log.Write($"OpenInitialFileAsync threw: {ex}");
+            log.Write($"OpenFilesAsync threw: {ex}");
         }
     }
 
@@ -467,17 +504,53 @@ public partial class MainWindow : Window
     {
         bool cmdOrCtrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
 
-        // A new request, as a browser's address bar is reached: with a document open it asks first.
+        // A new request, as a browser's address bar is reached.
         if (e.Key == Key.L && cmdOrCtrl)
         {
-            _ = Tab.NewRequestAsync();
+            _ = viewModel.NewRequestAsync();
             e.Handled = true;
+        }
+    }
+
+    /// <summary>Ctrl/Cmd+T, W and 1-9 (9 being the last tab, as in a browser), and Ctrl+Tab.</summary>
+    private bool HandleTabShortcut(KeyEventArgs e, bool cmdOrCtrl)
+    {
+        // Ctrl+Alt is AltGr, which types characters on many layouts.
+        if (!cmdOrCtrl || (e.KeyModifiers & KeyModifiers.Alt) != 0)
+            return false;
+
+        bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        switch (e.Key)
+        {
+            case Key.Tab when (e.KeyModifiers & KeyModifiers.Control) != 0:
+                viewModel.CycleTab(shift ? -1 : 1);
+                return true;
+            case Key.T when !shift:
+                viewModel.AddTab();
+                return true;
+            case Key.W when !shift:
+                _ = viewModel.CloseTabAsync(Tab);
+                return true;
+            case Key.D9 when !shift:
+                viewModel.ShowTabAt(viewModel.Tabs.Count - 1);
+                return true;
+            case >= Key.D1 and <= Key.D8 when !shift:
+                viewModel.ShowTabAt(e.Key - Key.D1);
+                return true;
+            default:
+                return false;
         }
     }
 
     private void OnGlobalKeyDown(object? sender, KeyEventArgs e)
     {
         bool cmdOrCtrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+
+        if (HandleTabShortcut(e, cmdOrCtrl))
+        {
+            e.Handled = true;
+            return;
+        }
 
         if (e.Key == Key.S && cmdOrCtrl)
         {
@@ -501,10 +574,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Always available: with a document open it asks first, as opening a file does.
         if (e.Key == Key.N && cmdOrCtrl)
         {
-            _ = Tab.NewDocumentAsync();
+            _ = viewModel.NewDocumentAsync();
             e.Handled = true;
             return;
         }
@@ -517,7 +589,7 @@ public partial class MainWindow : Window
         if (e.Key == Key.V && cmdOrCtrl && Tab.CanPasteAsNewDocument
             && !TakesTypedText(FocusManager?.GetFocusedElement()))
         {
-            _ = Tab.PasteAsync();
+            _ = viewModel.PasteAsync();
             e.Handled = true;
             return;
         }
@@ -598,8 +670,8 @@ public partial class MainWindow : Window
     private void CloseFindBar()
     {
         Tab.StopFind();
-        FindBarControl.Reset();
-        ContentArea.Focus();
+        Tab.FindTerm = string.Empty;
+        TabView?.FocusContent();
     }
 
     private void OnToggleTheme(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -658,7 +730,7 @@ public partial class MainWindow : Window
 
     private async void OnCloseFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
-        await Tab.CloseFileAsync();
+        await viewModel.CloseTabAsync(Tab);
     }
 
     private async void OnSaveFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -740,14 +812,14 @@ public partial class MainWindow : Window
         if (e.Cancel || this.closeAgreed)
             return;
 
-        if (Tab.IsSaving)
+        if (viewModel.IsSaving)
         {
             e.Cancel = true;
             ToastService.Show("Wait for the save to finish.");
             return;
         }
 
-        if (!Tab.HasUnsavedChanges)
+        if (!viewModel.HasUnsavedWork)
             return;
 
         e.Cancel = true;
@@ -756,7 +828,7 @@ public partial class MainWindow : Window
 
     private async Task CloseAfterResolvingUnsavedChangesAsync()
     {
-        if (!await Tab.ResolveUnsavedChangesAsync("quitting"))
+        if (!await viewModel.MayLetGoOfAllAsync("quitting"))
             return;
 
         this.closeAgreed = true;
@@ -855,7 +927,7 @@ public partial class MainWindow : Window
 
         bool restart = await ConfirmDialog.Show(
             this, $"Update downloaded (v{version}). Restart Argonaut now to apply it?", "Restart");
-        if (restart && await Tab.ResolveUnsavedChangesAsync("restarting"))
+        if (restart && await viewModel.MayLetGoOfAllAsync("restarting"))
         {
             // Velopack ends the process without the app's Exit, which is where settings are saved.
             settings.Save();
@@ -868,11 +940,6 @@ public partial class MainWindow : Window
         this.openLogFolder?.Invoke();
     }
 
-    private void OnJumpToFailureLine(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _ = Tab.JumpToRawOffsetAsync(Tab.CurrentDocument?.IndexFailure?.ByteOffset ?? 0);
-    }
-
     private void OnDragOver(object? sender, DragEventArgs e)
     {
         e.DragEffects = e.DataTransfer.Items.Count > 0 ? DragDropEffects.Copy : DragDropEffects.None;
@@ -880,18 +947,9 @@ public partial class MainWindow : Window
 
     private async void OnDrop(object? sender, DragEventArgs e)
     {
-        var path = GetDroppedFilePath(e);
-        if (path is null)
-            return;
-
-        await Tab.OpenPathAsync(path);
-    }
-
-    private static string? GetDroppedFilePath(DragEventArgs e)
-    {
-        var files = e.DataTransfer.TryGetFiles();
-        var file = files?.FirstOrDefault();
-        return file?.TryGetLocalPath();
+        var paths = (e.DataTransfer.TryGetFiles() ?? []).Select(static file => file.TryGetLocalPath()).OfType<string>().ToList();
+        if (paths.Count > 0)
+            await viewModel.OpenPathsAsync(paths);
     }
 
     private async void OnCompareFile(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -910,7 +968,7 @@ public partial class MainWindow : Window
         if (path is null)
             return;
 
-        await Tab.OpenPathAsync(path);
+        await viewModel.OpenPathAsync(path);
     }
 
     private DispatcherTimer? progressTimer;
@@ -972,7 +1030,7 @@ public partial class MainWindow : Window
         toastAction = null;
     }
 
-    private void OnNewRequest(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _ = Tab.NewRequestAsync();
+    private void OnNewRequest(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => _ = viewModel.NewRequestAsync();
 
     private void OnToastActionClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

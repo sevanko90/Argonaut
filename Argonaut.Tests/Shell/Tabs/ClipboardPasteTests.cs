@@ -25,7 +25,7 @@ public class ClipboardPasteTests
 
     private static DocumentTabViewModel WithClipboardBytes(byte[]? bytes,
         Func<string, Task<bool>>? confirmReplace = null)
-        => new(SettingsStore.InMemory(), TestSchemas.Catalog(), confirmReplace ?? (_ => Task.FromResult(true)),
+        => TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), confirmReplace ?? (_ => Task.FromResult(true)),
             readClipboardBytes: () => Task.FromResult(bytes));
 
     [Fact]
@@ -50,7 +50,7 @@ public class ClipboardPasteTests
     public async Task PastedContentIsDetectedByItsBytes(string text, FileTypeDetector.FileKind expected)
     {
         FileTypeDetector.FileKind? detected = null;
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(text)),
             documentLoader: (kind, origin, _) =>
             {
@@ -71,9 +71,9 @@ public class ClipboardPasteTests
 
         await vm.PasteAsync();
 
-        Assert.Equal(before, vm.RecentSources.Count);
+        Assert.Equal(before, vm.SavedSources.Recent.Count);
 
-        static int vmRecentCount(DocumentTabViewModel vm) => vm.RecentSources.Count;
+        static int vmRecentCount(DocumentTabViewModel vm) => vm.SavedSources.Recent.Count;
     }
 
     [Fact]
@@ -89,7 +89,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task NoClipboardReaderMeansPasteIsUnavailableRatherThanAnError()
     {
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true));
 
         Assert.False(vm.CanPaste);
         await vm.PasteAsync();
@@ -99,7 +99,7 @@ public class ClipboardPasteTests
     [Fact]
     public async Task AClipboardThatThrowsIsReportedRatherThanPropagated()
     {
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => throw new InvalidOperationException("no clipboard today"));
 
         await vm.PasteAsync();
@@ -130,7 +130,7 @@ public class ClipboardPasteTests
     {
         byte[] utf8 = Encoding.UTF8.GetBytes("{\"name\":\"caf\u00e9 na\u00efve \ud83d\ude80\"}");
         IByteOrigin? captured = null;
-        var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+        var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
             readClipboardBytes: () => Task.FromResult<byte[]?>(utf8),
             documentLoader: (_, origin, _) =>
             {
@@ -162,7 +162,7 @@ public class ClipboardPasteTests
         try
         {
             int asked = 0;
-            var vm = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
+            var vm = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
                 _ => { asked++; return Task.FromResult(false); },
                 readClipboardBytes: () => Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes("{\"fromClipboard\":true}")),
                 documentLoader: (_, origin, _) => Task.FromResult<IDocumentViewModel>(new PasteDocument(origin)));

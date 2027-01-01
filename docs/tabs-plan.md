@@ -33,7 +33,7 @@ Each tab is an independent copy of what the window holds today. `Engine` and the
 ## Steps, one PR each
 1. **Done:** replace the static navigation events with `IDocumentNavigation`. No visible change.
 2. **Done:** extract the tab view model, still one tab, no visible change.
-3. **Lift shared state to the window:** sweeps, saved sources, response deletion, save conflicts, unsubscribing on close. Tested with two tab view models and no new UI.
+3. **Done:** lift shared state to the window: sweeps, saved sources, response deletion, save conflicts, unsubscribing on close. Tested with two tab view models and no new UI.
 4. **Tab host and strip:** screenshots first, then open routing, shortcuts and quit flow.
 5. **Measure and document:** several multi-GB files open and indexing at once, switch time, memory returned on close. Then `architecture.md`, `CLAUDE.md` and the website.
 

@@ -147,7 +147,7 @@ public sealed class SaveTests : IDisposable
         public Harness(byte[]? clipboard = null, bool holdLineEndings = false)
         {
             LineEndings = new FakeLineEndingDetector { HoldsResults = holdLineEndings };
-            Shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(),
+            Shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(),
                 _ =>
                 {
                     ReplaceConfirmations++;
@@ -225,7 +225,7 @@ public sealed class SaveTests : IDisposable
         Assert.Equal(harness.PickedPath, destination.FilePathOf());
         Assert.Equal(harness.PickedPath, harness.Shell.FilePath);
         Assert.Equal("kept.txt", harness.Shell.FileName);
-        Assert.Contains(harness.Shell.RecentSources, row => row.LocationText == harness.PickedPath);
+        Assert.Contains(harness.Shell.SavedSources.Recent, row => row.LocationText == harness.PickedPath);
     }
 
     [Fact]

@@ -113,7 +113,7 @@ public sealed class TextViewHopTests : IDisposable
 
         public Harness()
         {
-            Shell = new DocumentTabViewModel(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
+            Shell = TestTabs.Create(SettingsStore.InMemory(), TestSchemas.Catalog(), _ => Task.FromResult(true),
                 documentLoader: (kind, _, _) =>
                 {
                     var document = new NavigableDocument { Kind = kind };

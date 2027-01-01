@@ -12,9 +12,18 @@ them). Keep this in sync when the ownership chain changes.
 - `MainWindowViewModel` holds what belongs to the window: `ActiveTab`, the theme and the content
   font.
 - `DocumentTabViewModel` (`Shell/Tabs`) is one open input and everything about it: the open/close
-  lifecycle, `CurrentDocument`, status line, title, toolbar visibility, saved sources, find
-  controller, the view switcher (`AvailableViews`/`SelectedView`) and the failure banner
-  (`IsFailureBannerVisible`). The window's content binds to the active tab.
+  lifecycle, `CurrentDocument`, status line, title, toolbar visibility, find controller,
+  the view switcher (`AvailableViews`/`SelectedView`) and the failure banner
+  (`IsFailureBannerVisible`). The window's content binds to the active tab. Disposing it closes its
+  document and stops it listening to what tabs share, so a closed tab is collectable.
+- **What tabs share is built once, by `MainWindow`, and injected into each**: the
+  `SavedSourceLibrary`, the `LineNumberingPreference`, the `DocumentViewCatalog` and `OpenTabs`. The
+  response and unescaped folders are swept there too, before any tab can write to them.
+- **`OpenTabs` is what one tab can ask about the others.** A tab joins it when built and leaves when
+  disposed. A save asks whether another tab reads the file it would replace - open, still opening, as
+  an excerpt or selection, or as a comparison's side - and is refused if so; an open is refused while
+  another tab is saving that file, checked again as reading starts (`TryStartOpening`), since a
+  question to the user may have been answered in between.
 - `MainWindow.axaml` binds `ContentControl.Content="{Binding CurrentDocument}"`; implicit
   `DataTemplate`s map each document view model to its view (`JsonViewModel`→`JsonView`, etc.),
   including `IncompatibleViewModel`→`IncompatibleView`. `EmptyStateView` shows when `!IsFileOpen`.
@@ -115,7 +124,10 @@ them). Keep this in sync when the ownership chain changes.
   closing asks Update / Save as new / Don't save. A response answering its saved request as saved
   is kept in the response folder (`ResponseStore`, 1 GB for all, oldest and unpinned first) and
   reopens with it. Opening a saved request never sends it, kept response or not: only Send does.
-- **Saved sources** (`Shell/Sources`) are what the empty state lists: one `SavedSourceStore`
+- **Saved sources** (`Shell/Sources`) are what the empty state lists. `SavedSourceLibrary`, one for
+  the window, keeps the entries and the kept responses in step and raises the changes the empty state
+  shows; a response no entry keeps is deleted, unless a tab has it open (`IOpenResponses`), which
+  then deletes it on closing. Beneath it is one `SavedSourceStore`
   of entries - id, name, kind, location, pinned - with the recent list (newest first, capped at
   `MaxRecent` unpinned) and the pinned list (in pin order) as two views of it. Opening or saving
   a document with a locator touches its entry; reopening goes back through the entry's locator.

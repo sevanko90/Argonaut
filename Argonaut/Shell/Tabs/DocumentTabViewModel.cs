@@ -6,7 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Argonaut.Features.Hex.Structs;
+using Argonaut.Engine.Transforms;
 using Argonaut.Engine.Bytes;
 using Argonaut.Engine.Detection;
 using Argonaut.Engine.Indexing;
@@ -18,9 +18,7 @@ using Argonaut.Engine.Saving;
 using Argonaut.Engine.Selection;
 using Argonaut.Engine.Settings;
 using Argonaut.Engine.Text;
-using Argonaut.Engine.Transforms;
 using Argonaut.Features.Json;
-using Argonaut.Features.Json.Schema;
 using Argonaut.Features.Json.ArrayTable;
 using Argonaut.Features.Json.Diff;
 using Argonaut.Shell.CommandLine;
@@ -34,12 +32,10 @@ using Argonaut.Ui.Notifications;
 using Argonaut.Ui.Progress;
 using Argonaut.Ui.ViewModels;
 using Avalonia.Threading;
-using Argonaut.Ui.Launching;
 
 using Argonaut.Engine.Http;
 using Argonaut.Features.Requests;
 using Argonaut.Features.Raw;
-using Argonaut.Shell.Files;
 using Argonaut.Shell.Sources;
 
 namespace Argonaut.Shell.Tabs;
@@ -61,7 +57,7 @@ namespace Argonaut.Shell.Tabs;
 /// is disposed by its hosting view's DetachedFromVisualTree handler when the content swap
 /// tears it down.
 /// </summary>
-public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDocumentNavigation
+public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDocumentNavigation, IDisposable
 {
     /// <summary>
     /// Builds the document view model for a detected file kind. Injectable so tests can
@@ -86,10 +82,9 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// </summary>
     internal const long MaxPasteBytes = 64L * 1024 * 1024;
 
-    private readonly SavedSourceStore savedSources;
-    private readonly IFileAccess fileAccess;
+    private readonly SavedSourceLibrary savedSources;
+    private readonly OpenTabs openTabs;
     private readonly ResponseDownloader? responseDownloader;
-    private readonly ResponseStore? responseStore;
 
     // Where a file's unescaped text is written; null decodes only what is pasted.
     private readonly DecodedFileStore? decodedFiles;
@@ -107,12 +102,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     private readonly FindController findController;
     private readonly Func<IByteOrigin, Task<string?>>? pickSaveDestination;
 
-    /// <summary>Shows a saved file in the file manager; none, and nothing is shown.</summary>
-    private readonly ISystemLauncher? launcher;
-
-    /// <summary>Asks where to save a copy of a kept response, offering the file name given; null
-    /// when the user cancels.</summary>
-    private readonly Func<string, Task<string?>>? pickCopyDestination;
     private readonly Func<string, Task<UnsavedChangesChoice>>? askAboutUnsavedChanges;
     private readonly Func<RequestSaveQuestion, Task<RequestSaveChoice>>? askAboutRequest;
 
@@ -126,6 +115,13 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     // path that would change the document on screen, or read its file, waits it out: the save
     // is about to unmap that file and swap it.
     private bool isSaving;
+
+    // The file a save is about to replace, while it runs; null when it has none to replace.
+    private string? savingTo;
+
+    // Inputs being opened, which are read before they are owned - and may still be read after a
+    // newer open has superseded them.
+    private readonly List<IByteOrigin> opening = new();
 
     private IDocumentViewModel? currentDocument;
 
@@ -162,8 +158,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     private string? lineEndingToolTip;
     private string title = DefaultTitle;
     private string fileName = string.Empty;
-    private IReadOnlyList<SavedSourceRow> recentSources = Array.Empty<SavedSourceRow>();
-    private IReadOnlyList<SavedSourceRow> pinnedSources = Array.Empty<SavedSourceRow>();
     private DocumentViewOption? selectedView;
     private bool isFindAvailable;
     private readonly RequestTicket openRequest = new();
@@ -189,9 +183,12 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// <summary>Raised when the find bar should clear its term/status (file open, switch, or close).</summary>
     public event Action? FindBarResetRequested;
 
-    /// <param name="settings">The app's settings; the tab keeps the saved sources
-    /// there, and hands the document views their own blocks.</param>
-    /// <param name="schemaCatalog">The schemas a JSON document can be bound to.</param>
+    /// <param name="settings">The app's settings, for the views' own blocks.</param>
+    /// <param name="savedSources">What was opened before and what requests keep - every tab's.</param>
+    /// <param name="lineNumbers">How excerpts are numbered - every tab's.</param>
+    /// <param name="openTabs">The window's tabs, which this one joins until it is disposed.</param>
+    /// <param name="views">Builds the documents. Every tab's, since it holds what the views remember
+    /// between documents. Required unless <paramref name="documentLoader"/> replaces it.</param>
     /// <param name="confirmReplace">
     /// Shows the "replace the loaded file?" confirmation and resolves to the user's choice.
     /// Injected so the lifecycle stays view-agnostic and unit-testable.
@@ -218,13 +215,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// one.</param>
     /// <param name="configLocations">Where configuration files live on this machine, offered as
     /// places to browse from. Without one there are none to offer.</param>
-    /// <param name="recipes">The recipes the raw view offers. Without one it offers only the
-    /// built-in encodings.</param>
-    /// <param name="structDefinitions">Where the hex view saves struct definitions. Without one
-    /// it offers no saving.</param>
-    /// <param name="launcher">Opens the links the views' value hints offer. Without one they
-    /// open nothing.</param>
-    public DocumentTabViewModel(ISettingsStore settings, JsonSchemaCatalog schemaCatalog, Func<string, Task<bool>> confirmReplace,
+    public DocumentTabViewModel(ISettingsStore settings, SavedSourceLibrary savedSources, LineNumberingPreference lineNumbers, OpenTabs openTabs,
+        Func<string, Task<bool>> confirmReplace, DocumentViewCatalog? views = null,
         Func<Task<byte[]?>>? readClipboardBytes = null, DocumentLoader? documentLoader = null,
         Func<IByteOrigin, Task<string?>>? pickSaveDestination = null,
         Func<string, Task<UnsavedChangesChoice>>? askAboutUnsavedChanges = null,
@@ -234,54 +226,28 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         IDiagnosticLog? log = null,
         IConfigLocationSource? configLocations = null,
         ISelectionFilterFiles? filterFiles = null,
-        IRecipeStore? recipes = null,
-        IStructDefinitionStore? structDefinitions = null,
-        ISystemLauncher? launcher = null,
         ILineEndingDetector? lineEndings = null,
-        ISettingsSealer? settingsSealer = null,
-        IFileAccess? fileAccess = null,
         ResponseDownloader? responseDownloader = null,
         Func<RequestSaveQuestion, Task<RequestSaveChoice>>? askAboutRequest = null,
         Func<FileTypeDetector.FileKind, IByteOrigin, Task<IDocumentViewModel>>? hostedDocumentLoader = null,
-        ResponseStore? responseStore = null,
-        Func<string, Task<string?>>? pickCopyDestination = null,
-        IOriginExporter? exporter = null,
         DecodedFileStore? decodedFiles = null)
     {
         this.decodedFiles = decodedFiles;
-        this.responseStore = responseStore;
-        this.pickCopyDestination = pickCopyDestination;
-        this.launcher = launcher;
+        this.savedSources = savedSources;
+        this.lineNumbers = lineNumbers;
+        this.openTabs = openTabs;
         this.askAboutRequest = askAboutRequest;
-        this.fileAccess = fileAccess ?? new PlainFileAccess();
         this.responseDownloader = responseDownloader;
         this.rawViewSettings = settings.Get<RawViewSettings>();
         this.lineEndings = lineEndings ?? new LineEndingDetector();
-        this.savedSources = new SavedSourceStore(settings.Get<SavedSourcesBlock>(), settingsSealer);
-
-        // Before anything downloads: whatever no saved request keeps is a crash's leftovers.
-        decodedFiles?.Sweep();
-        responseStore?.Sweep(this.savedSources.KeptResponses.Select(static k => k.FileName).ToHashSet());
         this.jsonViewSettings = settings.Get<JsonViewSettings>();
         this.configLocations = configLocations;
         this.filterFiles = filterFiles ?? new SelectionFilterFiles();
         this.confirmReplace = confirmReplace;
         this.readClipboardBytes = readClipboardBytes;
-        this.lineNumbers = new LineNumberingPreference(settings.Get<LineNumberingSettings>());
-        this.lineNumbers.PropertyChanged += (_, _) => OnPropertyChanged(nameof(NumberExcerptFromSource));
-        // Saving a copy and opening elsewhere need a place to ask about, bytes to move and an app
-        // to hand them to; without all three the hex view offers neither.
-        var exportActions = exporter is not null && pickCopyDestination is not null && launcher is not null
-            ? new DocumentExport(exporter, pickCopyDestination, launcher, log ?? NullDiagnosticLog.Instance)
-            : null;
-        var exportDestination = pickCopyDestination is not null
-            ? new PickedFileExport(pickCopyDestination, log ?? NullDiagnosticLog.Instance)
-            : null;
-        var views = documentLoader is null
-            ? new DocumentViewCatalog(settings, schemaCatalog, this.lineNumbers, recipes, launcher, settingsSealer: settingsSealer, exportActions: exportActions, structDefinitions: structDefinitions,
-                exportDestination: exportDestination)
-            : null;
-        this.documentLoader = documentLoader ?? ((kind, origin, reporter) => views!.LoadAsync(kind, origin, reporter, navigation: this));
+        this.documentLoader = documentLoader ?? (views is null
+            ? throw new ArgumentNullException(nameof(views))
+            : (kind, origin, reporter) => views.LoadAsync(kind, origin, reporter, navigation: this));
         this.hostedDocumentLoader = hostedDocumentLoader ?? (views is null ? null : (kind, origin) => views.LoadHostedAsync(kind, origin, navigation: this));
         this.pickSaveDestination = pickSaveDestination;
         this.askAboutUnsavedChanges = askAboutUnsavedChanges;
@@ -294,8 +260,64 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             status => FindStatusChanged?.Invoke(status),
             () => currentFilePath is null ? null : this.progressBoard.Begin($"Searching {FileName}", StopFind));
 
-        ReloadSavedSources();
+        lineNumbers.PropertyChanged += OnLineNumberingChanged;
+        openTabs.Add(this);
     }
+
+    private void OnLineNumberingChanged(object? sender, PropertyChangedEventArgs e) => OnPropertyChanged(nameof(NumberExcerptFromSource));
+
+    /// <summary>
+    /// The tab is closing: lets go of everything it holds, asking nothing - settle unsaved changes
+    /// first, and let a save finish. What tabs share outlives it, so it also stops listening there.
+    /// </summary>
+    public void Dispose()
+    {
+        sendStopping?.Cancel();
+        CloseCurrentDocument();
+        lineNumbers.PropertyChanged -= OnLineNumberingChanged;
+        openTabs.Remove(this);
+    }
+
+    /// <summary>Whether this tab reads the file at <paramref name="path"/>: it is the open input or
+    /// one being opened, or what an excerpt or selection is part of.</summary>
+    internal bool IsReading(string path)
+    {
+        IEnumerable<IByteOrigin> inputs = this.ownedOrigins.Concat(this.opening);
+        if (this.escapedInput is { } pair)
+            inputs = inputs.Append(pair.Original);
+
+        return inputs.Any(input => FileBehind(input) is { } file && OpenTabs.IsSamePath(file, path));
+    }
+
+    /// <summary>The file <paramref name="input"/>'s bytes are in, or null - which for part of a file
+    /// is that file, though the part itself has no locator.</summary>
+    private static string? FileBehind(IByteOrigin input) => input switch
+    {
+        ExcerptByteOrigin excerpt => FileBehind(excerpt.Whole),
+        SelectionByteOrigin selection => FileBehind(selection.Whole),
+        _ => (input.Locator as FileLocator)?.Path,
+    };
+
+    /// <summary>
+    /// Records that <paramref name="input"/> is about to be read, so that no other tab starts
+    /// replacing its file - or, with a toast, refuses because one already is. Paired with removing
+    /// it from <see cref="opening"/>. Checked here, and not only when the open was asked for, since
+    /// a question to the user may have been answered in between.
+    /// </summary>
+    private bool TryStartOpening(IByteOrigin input)
+    {
+        if (FileBehind(input) is { } path && RefusedWhileSavedElsewhere(path))
+            return false;
+
+        this.opening.Add(input);
+        return true;
+    }
+
+    /// <summary>Whether a save here is replacing the file at <paramref name="path"/> now.</summary>
+    internal bool IsSavingTo(string path) => this.savingTo is { } file && OpenTabs.IsSamePath(file, path);
+
+    /// <summary>What was opened before, and what saved requests keep - shared by every tab.</summary>
+    public SavedSourceLibrary SavedSources => this.savedSources;
 
     /// <summary>What the progress bar shows.</summary>
     public ProgressBoard Progress => this.progressBoard;
@@ -642,30 +664,9 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             await navigable.RevealByteRangeAsync(range);
     }
 
-    /// <summary>Recently opened sources, newest first, without the pinned ones.</summary>
-    public IReadOnlyList<SavedSourceRow> RecentSources
-    {
-        get => recentSources;
-        private set => SetField(ref recentSources, value);
-    }
-
-    /// <summary>The pinned sources, in the order they were pinned.</summary>
-    public IReadOnlyList<SavedSourceRow> PinnedSources
-    {
-        get => pinnedSources;
-        private set => SetField(ref pinnedSources, value);
-    }
-
     /// <summary>The configuration folders that exist right now. Read when the list is shown, not
     /// cached, so it reflects the machine as it is.</summary>
     public IReadOnlyList<ConfigLocation> GetConfigLocations() => configLocations?.GetExisting() ?? [];
-
-    /// <summary>Pins the saved source if it is not pinned, unpins it if it is.</summary>
-    public void TogglePin(string id)
-    {
-        savedSources.TogglePin(id);
-        ReloadSavedSources();
-    }
 
     /// <summary>True when "Compare with…" applies: the current document is being viewed as
     /// JSON. The semantic diff is a JSON-tree feature; other kinds have no tree to align.</summary>
@@ -684,7 +685,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return;
 
         var normalizedRight = Path.GetFullPath(rightPath);
-        if (!File.Exists(normalizedRight))
+        if (!File.Exists(normalizedRight) || RefusedWhileSavedElsewhere(normalizedRight))
             return;
 
         // The left side is the origin already open, not a fresh one over the same path: the
@@ -705,6 +706,14 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// </summary>
     public async Task OpenDiffAsync(IByteOrigin leftOrigin, IByteOrigin rightOrigin)
     {
+        if (!TryStartOpening(rightOrigin))
+        {
+            if (rightOrigin != this.ownedOrigins.FirstOrDefault())
+                rightOrigin.Dispose();
+            return;
+        }
+
+        this.opening.Add(leftOrigin);
         CloseRequestPane();
         var requestId = BeginOpenRequest();
         string leftPath = leftOrigin.LocationText();
@@ -733,6 +742,11 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             if (openRequest.IsCurrent(requestId))
                 StatusText = $"{leftPath} — failed to open comparison";
             return;
+        }
+        finally
+        {
+            this.opening.Remove(leftOrigin);
+            this.opening.Remove(rightOrigin);
         }
 
         if (!openRequest.IsCurrent(requestId))
@@ -917,12 +931,19 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // Asked before the scan so a document with changes is settled before seconds of waiting.
         // Changes still there after it were agreed to be discarded; the document stays editable
         // while the scan runs, and changes made then were not, so they are asked about after it.
-        if (RefusedWhileSaving() || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
+        if (RefusedWhileSaving() || RefusedWhileSavedElsewhere(normalizedPath)
+            || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
             return;
 
         bool discardAgreed = HasUnsavedChanges;
 
         var whole = new FileByteOrigin(normalizedPath);
+        if (!TryStartOpening(whole))
+        {
+            whole.Dispose();
+            return;
+        }
+
         var requestId = BeginOpenRequest();
         string wanted = ExcerptByteOrigin.Describe(new LocatedLines(default, lines.First, lines.Last), CompactCount.FormatRange);
         using var stopping = new CancellationTokenSource();
@@ -958,6 +979,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
         finally
         {
+            this.opening.Remove(whole);
             progress.Finish();
             if (locatingLines == stopping)
                 locatingLines = null;
@@ -1055,12 +1077,19 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return;
         }
 
-        if (RefusedWhileSaving() || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
+        if (RefusedWhileSaving() || RefusedWhileSavedElsewhere(normalizedPath)
+            || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
             return;
 
         bool discardAgreed = HasUnsavedChanges;
 
         var whole = new FileByteOrigin(normalizedPath);
+        if (!TryStartOpening(whole))
+        {
+            whole.Dispose();
+            return;
+        }
+
         var checkpoints = new LineCheckpoints();
         var requestId = BeginOpenRequest();
         using var stopping = new CancellationTokenSource();
@@ -1099,6 +1128,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
         finally
         {
+            this.opening.Remove(whole);
             progress.Finish();
             if (locatingLines == stopping)
                 locatingLines = null;
@@ -1382,7 +1412,8 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return;
         }
 
-        if (RefusedWhileSaving() || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
+        if (RefusedWhileSaving() || RefusedWhileSavedElsewhere(normalizedPath)
+            || !await ResolveUnsavedChangesAsync($"opening \"{Path.GetFileName(normalizedPath)}\""))
             return;
 
         var whole = new FileByteOrigin(normalizedPath);
@@ -1427,70 +1458,16 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         await OpenOriginAsync(excerpt, addToRecents: false, view);
     }
 
-    /// <summary>What a toast about a saved source that cannot be reopened offers.</summary>
-    public const string RemoveFromListLabel = "Remove from list";
-
     /// <summary>
     /// Opens a saved source again from where its locator says it is. A file that is no longer
-    /// there is not opened and not forgotten: the entry stays, and a toast offers to remove it -
-    /// a file on a drive that is not mounted right now is still worth keeping.
+    /// there is not opened (see <see cref="SavedSourceLibrary.OpenFile"/>).
     /// </summary>
     public void OpenSavedSource(string id)
     {
         if (savedSources.Find(id) is { Locator: HttpLocator http })
-        {
             _ = ReopenRequestAsync(http.Request, id);
-            return;
-        }
-
-        if (savedSources.Find(id) is not { Locator: FileLocator file } source)
-            return;
-
-        // Through the file access, so a bookmark finds a file that was moved - and the entry
-        // follows it there - and a sandboxed build gets permission to read it.
-        var grant = fileAccess.Open(file);
-        if (!grant.Locator.IsSamePlace(file))
-        {
-            savedSources.Relocate(id, grant.Locator);
-            ReloadSavedSources();
-        }
-
-        if (!File.Exists(grant.Path))
-        {
-            grant.Dispose();
-            ToastService.Show($"Couldn't find {source.Name}",
-                new ToastAction(RemoveFromListLabel, () => RemoveSavedSource(id)));
-            return;
-        }
-
-        _ = OpenPathAsync(grant.Path, grant: grant);
-    }
-
-    /// <summary>
-    /// Shows a saved file selected in the platform's file manager. Found the way opening finds it -
-    /// through the file access, so a moved file is followed and a sandboxed build may reach it - and
-    /// one that is gone is reported as opening reports it, with the offer to remove it.
-    /// </summary>
-    public void RevealSavedSource(string id)
-    {
-        if (launcher is null || savedSources.Find(id) is not { Locator: FileLocator file } source)
-            return;
-
-        using var grant = fileAccess.Open(file);
-        if (!grant.Locator.IsSamePlace(file))
-        {
-            savedSources.Relocate(id, grant.Locator);
-            ReloadSavedSources();
-        }
-
-        if (!File.Exists(grant.Path))
-        {
-            ToastService.Show($"Couldn't find {source.Name}",
-                new ToastAction(RemoveFromListLabel, () => RemoveSavedSource(id)));
-            return;
-        }
-
-        launcher.RevealFile(grant.Path);
+        else if (savedSources.OpenFile(id) is { } grant)
+            _ = OpenPathAsync(grant.Path, grant: grant);
     }
 
     /// <summary>A saved request: the pane filled in, with the response kept from last time if there
@@ -1509,121 +1486,20 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         var editor = await OpenRequestPaneAsync(request);
         editor.MarkSaved(entryId, request);
 
-        var locator = new HttpLocator(request);
-        savedSources.Touch(locator);
-        ReloadSavedSources();
+        savedSources.Touch(new HttpLocator(request));
 
         // With none kept, the response area says to send.
-        if (savedSources.Find(entryId) is { ResponseFile: { } file, ResponseFetchedAt: var fetchedAt, ResponseMediaType: var mediaType }
-            && responseStore?.PathOf(file) is { } path)
+        if (savedSources.OpenKeptResponse(entryId) is { } response)
         {
-            await OpenOriginAsync(new HttpResponseOrigin(locator, path, mediaType, kept: true), addToRecents: false, fromRequest: true);
-            editor.Say($"Response from {(fetchedAt ?? DateTimeOffset.Now).ToLocalTime():d MMM, HH:mm} - Send to refresh");
+            var fetchedAt = savedSources.Find(entryId)?.ResponseFetchedAt ?? DateTimeOffset.Now;
+            await OpenOriginAsync(response, addToRecents: false, fromRequest: true);
+            editor.Say($"Response from {fetchedAt.ToLocalTime():d MMM, HH:mm} - Send to refresh");
         }
-    }
-
-    /// <summary>The locator to remember for an opened or saved document: a file described by the
-    /// file access, so it is remembered with its bookmark.</summary>
-    private SourceLocator Rememberable(SourceLocator locator)
-        => locator is FileLocator { Bookmark: null } file ? fileAccess.Describe(file.Path) : locator;
-
-    /// <summary>Renames a saved source; a blank name goes back to its locator's own.</summary>
-    public void RenameSavedSource(string id, string name)
-    {
-        savedSources.Rename(id, name);
-        ReloadSavedSources();
-    }
-
-    public void RemoveSavedSource(string id)
-    {
-        DeleteResponses(savedSources.Remove(id));
-        ReloadSavedSources();
-    }
-
-    /// <summary>
-    /// Saves a copy of saved request <paramref name="id"/>'s kept response where the user picks,
-    /// offering the request's name with the extension its media type implies. The kept file stays
-    /// in the response folder - this is a copy for the user to keep or send, not a reveal of the
-    /// app's own file.
-    /// </summary>
-    public async Task SaveResponseAsAsync(string id)
-    {
-        if (responseStore is null || pickCopyDestination is null
-            || savedSources.Find(id) is not { ResponseFile: { } file } source)
-            return;
-
-        string? destination = await pickCopyDestination(ResponseFileNames.Suggest(source.Name, source.ResponseMediaType));
-        if (destination is null)
-            return;
-
-        try
-        {
-            await responseStore.CopyAsync(file, destination);
-            ToastService.Show($"Saved {Path.GetFileName(destination)}");
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            this.log.Write($"Save response: copying {file} to {destination} failed: {ex}");
-            ToastService.Show($"Couldn't save the response: {ex.Message}");
-        }
-    }
-
-    /// <summary>Whether any saved request keeps a response - what "Clear kept responses" offers to
-    /// clear.</summary>
-    public bool HasKeptResponses => savedSources.KeptResponses.Count > 0;
-
-    /// <summary>Deletes every kept response, leaving the saved requests themselves.</summary>
-    public void ClearKeptResponses()
-    {
-        foreach (var kept in savedSources.KeptResponses)
-        {
-            if (savedSources.DropResponse(kept.EntryId) is { } file)
-                DeleteResponse(file);
-        }
-
-        ReloadSavedSources();
     }
 
     /// <summary>The response the open input came from, or null - whether it is what is on show or
     /// its unescaped text is.</summary>
-    private HttpResponseOrigin? OpenResponse => (this.escapedInput?.Original ?? this.ownedOrigins.FirstOrDefault()) as HttpResponseOrigin;
-
-    private void DeleteResponses(IEnumerable<string> files)
-    {
-        foreach (string file in files)
-            DeleteResponse(file);
-    }
-
-    /// <summary>Deletes a kept response - unless it is the response open right now, whose own
-    /// origin then deletes it when it closes.</summary>
-    private void DeleteResponse(string file)
-    {
-        if (OpenResponse is { IsKept: true } open && open.ResponseFileName == file)
-        {
-            open.ReleaseKept();
-            return;
-        }
-
-        responseStore?.Delete(file);
-    }
-
-    public void ClearRecentSources()
-    {
-        DeleteResponses(savedSources.ClearRecent());
-        ReloadSavedSources();
-    }
-
-    private void ReloadSavedSources()
-    {
-        PinnedSources = savedSources.Pinned.Select(Row).ToList();
-        RecentSources = savedSources.Recent.Select(Row).ToList();
-        OnPropertyChanged(nameof(HasKeptResponses));
-    }
-
-    /// <summary>A saved source as the empty state shows it - a pill for anything but a file.</summary>
-    private static SavedSourceRow Row(SavedSource source)
-        => new(source.Id, source.Name, source.Locator!.DisplayText, source.Locator is FileLocator ? null : source.Kind, source.IsPinned,
-            HasKeptResponse: source.ResponseFile is not null, IsFile: source.Locator is FileLocator);
+    internal HttpResponseOrigin? OpenResponse => (this.escapedInput?.Original ?? this.ownedOrigins.FirstOrDefault()) as HttpResponseOrigin;
 
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any current document. <see cref="openRequest"/>
@@ -1662,7 +1538,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             return false;
         }
 
-        if (RefusedWhileSaving())
+        if (RefusedWhileSaving() || RefusedWhileSavedElsewhere(normalizedPath))
             return false;
 
         if (HasUnsavedChanges || HasUnsavedRequest)
@@ -1782,6 +1658,24 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
     /// <param name="fromRequest">The origin is the response to the request pane's request, which
     /// stays; any other input closes the pane, since it is no longer what is open.</param>
     private async Task OpenOriginAsync(IByteOrigin origin, bool addToRecents, FileTypeDetector.FileKind? view = null, bool fromRequest = false)
+    {
+        if (!TryStartOpening(origin))
+        {
+            origin.Dispose();
+            return;
+        }
+
+        try
+        {
+            await OpenOriginCoreAsync(origin, addToRecents, view, fromRequest);
+        }
+        finally
+        {
+            this.opening.Remove(origin);
+        }
+    }
+
+    private async Task OpenOriginCoreAsync(IByteOrigin origin, bool addToRecents, FileTypeDetector.FileKind? view, bool fromRequest)
     {
         if (!fromRequest)
             CloseRequestPane();
@@ -1945,8 +1839,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // The unescaped text has no place of its own; the file it came from is what is remembered.
         if (addToRecents && escaped.Original.Locator is { } locator)
         {
-            savedSources.Touch(Rememberable(locator));
-            ReloadSavedSources();
+            savedSources.Touch(locator);
         }
 
         ToastService.Show("Opened unescaped", new ToastAction("Show original", () => _ = ShowEscapedFormAsync(unescaped: false)));
@@ -2228,8 +2121,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         // nothing rather than recording a place that does not exist.
         if (addToRecents && origins.Length > 0 && origins[0].Locator is { } locator)
         {
-            savedSources.Touch(Rememberable(locator));
-            ReloadSavedSources();
+            savedSources.Touch(locator);
         }
     }
 
@@ -2430,7 +2322,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
         SetCurrentDocument(null, null);
         AdoptOrigins();
-        ReloadSavedSources();
         if (!keepRequestPane)
             CloseRequestPane();
     }
@@ -2585,37 +2476,14 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
 
         KeepOpenResponse(entryId, editor);
-        ReloadSavedSources();
     }
 
-    /// <summary>
-    /// Keeps the response open now as saved request <paramref name="entryId"/>'s last response -
-    /// when it answers that request as saved - replacing the one it kept, and lets the oldest go if
-    /// that takes the kept responses past the budget. A response larger than the whole budget is
-    /// not kept, and the pane says so.
-    /// </summary>
+    /// <summary>Keeps the response open now as saved request <paramref name="entryId"/>'s last
+    /// response; one too large to keep is said so in the pane.</summary>
     private void KeepOpenResponse(string entryId, RequestEditorViewModel? editor)
     {
-        if (responseStore is null || OpenResponse is not { } response
-            || savedSources.Find(entryId)?.Locator is not { } saved || !saved.IsSamePlace(response.Locator))
-            return;
-
-        long size = response.AvailableLength;
-        if (size > ResponseStore.Budget)
-        {
+        if (OpenResponse is { } response && !savedSources.KeepResponse(entryId, response))
             editor?.Say($"Response from {DateTime.Now:d MMM, HH:mm} - too large to keep within the {ByteLengthText.Format(ResponseStore.Budget)} kept for responses, so it goes when you close it.");
-            return;
-        }
-
-        response.MarkKept();
-        if (savedSources.SetResponse(entryId, response.ResponseFileName, size, DateTimeOffset.Now, response.MediaType) is { } replaced)
-            DeleteResponse(replaced);
-
-        foreach (var evicted in ResponseStore.ChooseEvictions(savedSources.KeptResponses, ResponseStore.Budget, entryId))
-        {
-            if (savedSources.DropResponse(evicted.EntryId) is { } file)
-                DeleteResponse(file);
-        }
     }
 
     /// <summary>
@@ -2705,7 +2573,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
             // Saving as the file already open is an ordinary save; the origin is kept, not
             // replaced by a second one naming the same file.
             string full = Path.GetFullPath(picked);
-            destination = current.Locator is FileLocator { Path: var open } && PathsEqual(open, full) ? current : new FileByteOrigin(full);
+            destination = current.Locator is FileLocator { Path: var open } && OpenTabs.IsSamePath(open, full) ? current : new FileByteOrigin(full);
         }
 
         return await RunSaveAsync(saveable, current, destination);
@@ -2713,7 +2581,30 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
     private async Task<bool> RunSaveAsync(ISaveableDocument saveable, IByteOrigin current, IByteOrigin destination)
     {
+        // Replacing a file another tab maps fails on Windows, and elsewhere leaves that tab
+        // showing a file that is no longer there.
+        string? replaced = (destination.Locator as FileLocator)?.Path;
+        if (replaced is not null && this.openTabs.OtherReading(replaced, asking: this) is { } reader)
+        {
+            if (!ReferenceEquals(destination, current))
+                destination.Dispose();
+
+            string where = reader.IsExcerpt ? $" ({reader.ExcerptDescription})"
+                : reader.IsFileOpen && reader.HeaderTitle != Path.GetFileName(replaced) ? $" ({reader.HeaderTitle})"
+                : string.Empty;
+            await ReportFailureAsync($"\"{Path.GetFileName(replaced)}\" is also open in another tab{where}, so it can't be replaced. Close that tab first, or save under another name.");
+            return false;
+        }
+
+        if (replaced is not null && RefusedWhileSavedElsewhere(replaced))
+        {
+            if (!ReferenceEquals(destination, current))
+                destination.Dispose();
+            return false;
+        }
+
         isSaving = true;
+        this.savingTo = replaced;
         NotifySavePropertiesChanged();
 
         DocumentSaveResult result;
@@ -2740,6 +2631,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         finally
         {
             isSaving = false;
+            this.savingTo = null;
             NotifySavePropertiesChanged();
         }
 
@@ -2760,8 +2652,7 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
 
                 if (destination.Locator is { } savedTo)
                 {
-                    savedSources.Touch(Rememberable(savedTo));
-                    ReloadSavedSources();
+                    savedSources.Touch(savedTo);
                 }
 
                 ToastService.Show($"Saved {FileName}");
@@ -2847,11 +2738,9 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         switch (choice)
         {
             case RequestSaveChoice.Update when saved is not null:
-                // The response it kept answered the request as it was; it goes unless the response
-                // open now answers the request as updated, which replaces it below.
-                if (savedSources.DropResponse(saved.Id) is { } outdated)
-                    DeleteResponse(outdated);
-                savedSources.Relocate(saved.Id, locator);
+                // Its kept response goes, unless the one open now answers the request as updated,
+                // which is kept below.
+                savedSources.UpdateRequest(saved.Id, locator);
                 entryId = saved.Id;
                 break;
             case RequestSaveChoice.Update:
@@ -2865,7 +2754,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         }
 
         KeepOpenResponse(entryId, editor: null);
-        ReloadSavedSources();
         return true;
     }
 
@@ -2901,6 +2789,17 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         return true;
     }
 
+    /// <summary>True, with a toast saying why, while another tab is replacing the file at
+    /// <paramref name="path"/>: a mapping of it opened now would make that save fail on Windows.</summary>
+    private bool RefusedWhileSavedElsewhere(string path)
+    {
+        if (!this.openTabs.IsSavedElsewhere(path, asking: this))
+            return false;
+
+        ToastService.Show($"Another tab is saving \"{Path.GetFileName(path)}\". Try again once that has finished.");
+        return true;
+    }
+
     private Task ReportFailureAsync(string message)
     {
         if (this.reportFailure is { } report)
@@ -2918,11 +2817,6 @@ public sealed class DocumentTabViewModel : ObservableObject, IRequestSender, IDo
         OnPropertyChanged(nameof(CanSave));
         OnPropertyChanged(nameof(CanSaveAs));
     }
-
-    /// <summary>Whether two full paths name the same file, by the platform's usual case rule -
-    /// Windows and macOS file systems are case-insensitive by default, Linux's are not.</summary>
-    private static bool PathsEqual(string first, string second) =>
-        string.Equals(first, second, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
 
     // ── Find ────────────────────────────────────────────────────────────────────────────
 

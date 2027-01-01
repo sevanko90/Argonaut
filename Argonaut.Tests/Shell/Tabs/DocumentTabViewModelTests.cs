@@ -1068,7 +1068,7 @@ public sealed class DocumentTabViewModelTests : IDisposable
     }
 
     [Fact]
-    public async Task ReopeningASavedRequestWithNoKeptResponse_FillsThePaneAndSendsIt()
+    public async Task ReopeningASavedRequestWithNoKeptResponse_FillsThePane_AndWaitsForSend()
     {
         var loaded = new List<IByteOrigin>();
         var fetcher = new FakeHttpFetcher(Encoding.UTF8.GetBytes("{}"), 2, true);
@@ -1081,10 +1081,17 @@ public sealed class DocumentTabViewModelTests : IDisposable
         Assert.Null(vm.RequestEditor);
 
         vm.OpenSavedSource(Assert.Single(vm.RecentSources).Id);
-        await WaitUntilAsync(() => loaded.Count == 2);
+        await WaitUntilAsync(() => vm.RequestEditor?.SavedEntryId is not null);
+        await PumpAsync(100);
 
         Assert.Equal("https://x.test/a?b=1", vm.RequestEditor!.UrlText);
+        Assert.Single(fetcher.Sent);
+        Assert.Single(loaded);
+        Assert.True(vm.IsAwaitingResponse);
+
+        await vm.RequestEditor.SendAsync();
         Assert.Equal(2, fetcher.Sent.Count);
+        Assert.Equal(2, loaded.Count);
     }
 
     [Fact]

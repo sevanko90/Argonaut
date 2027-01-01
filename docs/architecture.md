@@ -114,7 +114,7 @@ them). Keep this in sync when the ownership chain changes.
   it edits and is dirty once its method, URL or body differ, which sending never resolves -
   closing asks Update / Save as new / Don't save. A response answering its saved request as saved
   is kept in the response folder (`ResponseStore`, 1 GB for all, oldest and unpinned first) and
-  reopens without sending.
+  reopens with it. Opening a saved request never sends it, kept response or not: only Send does.
 - **Saved sources** (`Shell/Sources`) are what the empty state lists: one `SavedSourceStore`
   of entries - id, name, kind, location, pinned - with the recent list (newest first, capped at
   `MaxRecent` unpinned) and the pinned list (in pin order) as two views of it. Opening or saving

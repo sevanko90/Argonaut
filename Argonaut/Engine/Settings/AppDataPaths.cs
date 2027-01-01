@@ -19,10 +19,19 @@ internal static class AppDataPaths
 
     /// <summary>What a Debug build's settings start from on its first run.</summary>
     public static string? SettingsSeedFile => Path.Combine(Root, "settings.json");
+
+    /// <summary>A Debug build's own responses, to go with its own settings: each build deletes at
+    /// startup every response its settings do not name, so sharing the folder would have each
+    /// delete the other's.</summary>
+    public static string ResponsesDirectory => Path.Combine(Root, "Responses.debug");
 #else
     public static string SettingsFile => Path.Combine(Root, "settings.json");
 
     public static string? SettingsSeedFile => null;
+
+    /// <summary>Where downloaded responses are written and kept - the app's own folder, which the
+    /// App Store sandbox always allows.</summary>
+    public static string ResponsesDirectory => Path.Combine(Root, "Responses");
 #endif
 
     /// <summary>
@@ -42,12 +51,6 @@ internal static class AppDataPaths
     /// <summary>The struct definitions the hex view's Structures tab saves.</summary>
     public static string StructDefinitionsDirectory => Path.Combine(Root, "Structs");
 
-    /// <summary>The diagnostic log a Debug build writes (see
-    /// <see cref="Argonaut.Engine.Logging.FileDiagnosticLog"/>).</summary>
-    /// <summary>Where downloaded responses are written and kept - the app's own folder, which the
-    /// App Store sandbox always allows.</summary>
-    public static string ResponsesDirectory => Path.Combine(Root, "Responses");
-
     /// <summary>Where a file's unescaped text is written while it is open - cleared at each start
     /// (<see cref="Argonaut.Engine.Bytes.DecodedFileStore.Sweep"/>).</summary>
     public static string UnescapedDirectory => Path.Combine(Root, "Unescaped");
@@ -60,5 +63,7 @@ internal static class AppDataPaths
     /// <see cref="FileSealingKeyStore"/>. Unused on Windows (DPAPI).</summary>
     public static string SealingKeyFile => Path.Combine(Root, "sealing.key");
 
+    /// <summary>The diagnostic log a Debug build writes (see
+    /// <see cref="Argonaut.Engine.Logging.FileDiagnosticLog"/>).</summary>
     public static string DebugLogFile => Path.Combine(Root, "debug.log");
 }

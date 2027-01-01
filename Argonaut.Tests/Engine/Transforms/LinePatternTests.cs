@@ -93,11 +93,25 @@ public class LinePatternTests
     [InlineData("'{text}'", "\"{text}\"", "f('a', x, 'b c')", "f(\"a\", x, \"b c\")")]
     [InlineData("<br>", "", "a<br>b<BR>c", "abc")]
     [InlineData("password={secret}", "password=redacted", "password=, password=x", "password=, password=redacted")]
+    [InlineData("{key}:", "\"{key}\":", "url: http://a.b/c", "\"url\": http://a.b/c")]
+    [InlineData("{key}:", "label:", "full name: a: b", "label: a: b")]
+    [InlineData("{key}:", "[{key}]", "\"a:b\": 1", "[\"a:b\"] 1")]
+    [InlineData("{key} =", "{key}:", "a   = b = c", "a: b = c")]
+    [InlineData("{key}={value}", "{value}={key}", "a=1&b=2", "1=a&b=2")]
     public void Anywhere_ChangesEachPlace_AndNothingElse(string pattern, string template, string line, string expected)
     {
         var recipe = Reshaping(pattern, template) with { Action = RecipeAction.ReplaceInLines, IgnoreCase = true };
 
         Assert.Equal((expected, 0), Run(recipe, line));
+    }
+
+    [Fact]
+    public void Anywhere_AMarkerWithNothingBeforeIt_StartsTheLine_PastItsIndentation()
+    {
+        var recipe = Reshaping("{key}:", "\"{key}\":") with { Action = RecipeAction.ReplaceInLines, TrimLines = false };
+
+        Assert.Equal(("\"name\": Ann\n  \"url\": http://a.b\n: none\nplain\n", 2),
+            Run(recipe, "name: Ann\n  url: http://a.b\n: none\nplain\n"));
     }
 
     [Fact]
@@ -122,7 +136,7 @@ public class LinePatternTests
         string Refused(string pattern) => Assert.Throws<TransformException>(() =>
             Run(Reshaping(pattern, "x") with { Action = RecipeAction.ReplaceInLines }, "x")).Message;
 
-        Assert.Contains("before {a}", Refused("{a}=1"));
+        Assert.Contains("before or after {a}", Refused("{a}"));
         Assert.Contains("whole line", Refused("'{a}', ..."));
         Assert.Contains("Type the text", Refused(" "));
     }

@@ -86,6 +86,23 @@
             <Setter Property="Margin" Value="0,10,0,2" />
         </Style>
 
+        <!-- A group of settings set apart from those above and below it. -->
+        <Style Selector="Border.section">
+            <Setter Property="BorderBrush" Value="{DynamicResource AppBorderBrush}" />
+            <Setter Property="BorderThickness" Value="0,1" />
+            <Setter Property="Padding" Value="0,8" />
+        </Style>
+        <Style Selector="Button.fold">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0,4" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+        </Style>
+        <Style Selector="Button.fold:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+
         <!-- The source and result boxes, with line numbers like the raw view's. -->
         <Style Selector="Border.pane">
             <Setter Property="Background" Value="{DynamicResource AppFieldBackgroundBrush}" />
@@ -212,8 +229,9 @@
             </Grid>
 
             <!-- The recipe's settings, labels above their fields. -->
-            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="10">
+            <!-- Reaches into the gap beside it, so its scroll bar is clear of the fields. -->
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" Margin="0,0,-14,0">
+            <StackPanel Spacing="18" Margin="0,0,14,0">
                 <!-- What kind of recipe, which decides the settings below. Only a list runs both ways. -->
                 <StackPanel>
                     <TextBlock Classes="fieldlabel" Text="What it does" />
@@ -241,6 +259,59 @@
                                Foreground="{DynamicResource AppMutedTextBrush}"
                                Text="{Binding ActionSummary}" />
                 </StackPanel>
+                <!-- Edited lines to work the two boxes below out from, folded away until wanted. -->
+                <Border Classes="section" IsVisible="{Binding UsesPattern}">
+                    <StackPanel>
+                        <Button Classes="fold" Click="OnToggleExamples">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Panel VerticalAlignment="Center">
+                                    <icons:LucideIcon Size="13" Data="{StaticResource Icon.ChevronRight}"
+                                                      IsVisible="{Binding !IsExampleSectionOpen}" />
+                                    <icons:LucideIcon Size="13" Data="{StaticResource Icon.ChevronDown}"
+                                                      IsVisible="{Binding IsExampleSectionOpen}" />
+                                </Panel>
+                                <TextBlock Text="Work it out from an example" FontSize="13" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Spacing="12" Margin="0,8,0,4" IsVisible="{Binding IsExampleSectionOpen}">
+                            <TextBlock FontSize="12" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource AppMutedTextBrush}"
+                                       Text="Edit the line into what you want it to become. Click a line in the source to use that one." />
+                            <ItemsControl ItemsSource="{Binding Examples}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="10" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="recipes:RecipeExampleRow">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" RowDefinitions="Auto,Auto" RowSpacing="4">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Caption}" FontSize="11" VerticalAlignment="Center"
+                                                           Foreground="{DynamicResource AppMutedTextBrush}" />
+                                                <TextBlock Text="{Binding Before}" FontSize="12" VerticalAlignment="Center"
+                                                           FontFamily="{DynamicResource AppMonoFontFamily}"
+                                                           Foreground="{DynamicResource AppMutedTextBrush}" />
+                                            </StackPanel>
+                                            <TextBox Grid.Row="1" Classes="literal" Text="{Binding After, Mode=TwoWay}"
+                                                     KeyDown="OnExampleKeyDown" />
+                                            <Button Grid.Row="1" Grid.Column="1" Classes="iconbutton" Click="OnRemoveExample"
+                                                    ToolTip.Tip="Remove this example">
+                                                <icons:LucideIcon Data="{StaticResource Icon.Remove}" />
+                                            </Button>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <TextBlock Text="{Binding ExampleNote}" FontSize="12" TextWrapping="Wrap"
+                                       IsVisible="{Binding ExampleNote, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Classes="dialog" Content="Work it out" Click="OnLearn" />
+                                <Button Classes="dialog quiet" Content="Start again" Click="OnStartExamplesAgain" />
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
                 <StackPanel IsVisible="{Binding UsesPattern}">
                     <TextBlock Classes="fieldlabel" Text="{Binding PatternCaption}" />
                     <TextBox Classes="literal"
@@ -257,7 +328,7 @@
                                TextWrapping="Wrap"
                                Foreground="{DynamicResource AppMutedTextBrush}"
                                IsVisible="{Binding ReplacesInLines}"
-                               Text="With nothing after it, a marker stops at its closing quote, or at the next space or punctuation. To stop somewhere else, type what comes next." />
+                               Text="With nothing before it, a marker starts at the start of the line. With nothing after it, it stops at its closing quote, or at the next space or punctuation. To stop somewhere else, type what comes next." />
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Classes="fieldlabel" Text="{Binding TemplateCaption}" />
@@ -330,7 +401,7 @@
                                 <TextBlock Grid.Column="1" Classes="panetext" Text="{Binding SourceMarks}"
                                            TextAlignment="Center"
                                            Foreground="{DynamicResource AppMutedTextBrush}" />
-                                <SelectableTextBlock Grid.Column="2" Classes="panetext"
+                                <SelectableTextBlock x:Name="SourceLines" Grid.Column="2" Classes="panetext"
                                                      Inlines="{Binding SourceSpans, Converter={x:Static recipes:SourceSpanInlines.Converter}}" Margin="0,0,12,0" />
                             </Grid>
                         </ScrollViewer>

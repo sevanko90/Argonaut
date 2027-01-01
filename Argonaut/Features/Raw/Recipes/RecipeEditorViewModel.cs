@@ -73,6 +73,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
     private string previewLineNumbers = "";
     private string sourceMarks = "";
     private IReadOnlyList<SourceSpan> sourceSpans;
+    private bool isExampleSectionOpen;
+    private string? exampleNote;
     private string? previewUnmatched;
     private string? previewProblem;
     private string? storeProblem;
@@ -157,6 +159,8 @@ public sealed class RecipeEditorViewModel : ObservableObject
             SetSetting(ref this.action, value);
             foreach (string changed in ActionProperties)
                 OnPropertyChanged(changed);
+
+            ForgetExamples();
         }
     }
 
@@ -191,6 +195,142 @@ public sealed class RecipeEditorViewModel : ObservableObject
     public string PatternExample => ReplacesInLines ? "e.g. password={secret}" : "e.g. '{key}' => {value}";
 
     public string TemplateCaption => ReplacesInLines ? "Replace with" : "Each line becomes";
+
+    /// <summary>The section for working the pattern out from edited lines is unfolded.</summary>
+    public bool IsExampleSectionOpen
+    {
+        get => this.isExampleSectionOpen;
+        set
+        {
+            if (SetField(ref this.isExampleSectionOpen, value) && value && Examples.Count == 0)
+                StartExamplesAgain();
+        }
+    }
+
+    /// <summary>The lines the pattern is worked out from, each shown with what it should become.</summary>
+    public ObservableCollection<RecipeExampleRow> Examples { get; } = [];
+
+    /// <summary>What came of the last attempt, or what to do next.</summary>
+    public string? ExampleNote
+    {
+        get => this.exampleNote;
+        private set => SetField(ref this.exampleNote, value);
+    }
+
+    /// <summary>
+    /// Adds a source line to <see cref="Examples"/>, starting from what the recipe makes of it now,
+    /// so one that comes out wrong only needs correcting. It takes the place of a line that was
+    /// picked and never edited, so clicking around the source does not pile them up.
+    /// </summary>
+    public void PickExampleLine(int line)
+    {
+        string[] lines = SourceText.Split('\n');
+        if (!IsExampleSectionOpen || !UsesPattern || line < 1 || line > lines.Length || string.IsNullOrWhiteSpace(lines[line - 1]))
+            return;
+
+        foreach (var row in Examples)
+        {
+            if (row.Line == line)
+                return;
+        }
+
+        for (int i = Examples.Count - 1; i >= 0; i--)
+        {
+            if (!Examples[i].IsEdited)
+                Examples.RemoveAt(i);
+        }
+
+        string before = lines[line - 1].Trim(' ');
+        Examples.Add(new RecipeExampleRow(line, before, Reshaped(before)));
+        ExampleNote = null;
+    }
+
+    public void RemoveExample(RecipeExampleRow row)
+    {
+        Examples.Remove(row);
+        ExampleNote = Examples.Count == 0 ? "Click a line in the source to use it as an example." : null;
+    }
+
+    /// <summary>Back to one unedited example: the first line with a word in it, as brackets on their
+    /// own say nothing about the rest.</summary>
+    public void StartExamplesAgain()
+    {
+        Examples.Clear();
+        ExampleNote = null;
+        string[] lines = SourceText.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            foreach (char c in lines[i])
+            {
+                if (!char.IsLetterOrDigit(c))
+                    continue;
+
+                PickExampleLine(i + 1);
+                return;
+            }
+        }
+    }
+
+    /// <summary>Fills in the pattern and template from <see cref="Examples"/>, or leaves them alone
+    /// and says why not.</summary>
+    public bool LearnFromExamples()
+    {
+        var given = new List<RecipeExample>();
+        var lines = new List<int>();
+        foreach (var row in Examples)
+        {
+            if (!row.IsEdited)
+                continue;
+
+            given.Add(new RecipeExample(row.Before, row.After));
+            lines.Add(row.Line);
+        }
+
+        if (given.Count == 0)
+        {
+            ExampleNote = "Edit the line above into what you want it to become first.";
+            return false;
+        }
+
+        if (ExampleLearner.TryLearn(CurrentRecipe, given, SourceText.Split('\n')) is not { } learned)
+        {
+            ExampleNote = given.Count == 1
+                ? "Couldn’t work out a pattern from this line. Try another, or type the pattern below."
+                : $"No single pattern fits lines {string.Join(", ", lines.GetRange(0, lines.Count - 1))} and {lines[^1]}. Correct one, or remove it.";
+            return false;
+        }
+
+        Pattern = RecipeFieldText.ToDisplay(learned.Pattern);
+        Template = RecipeFieldText.ToDisplay(learned.Template);
+        ExampleNote = "Done. If another line comes out wrong, click it in the source to add it here and correct it.";
+        return true;
+    }
+
+    private string Reshaped(string line)
+    {
+        var output = new ArrayBufferWriter<byte>();
+        try
+        {
+            RecipeRunner.Run(CurrentRecipe with { DropUnmatchedLines = false }, TransformDirection.Forward,
+                new MemoryByteSource(Encoding.UTF8.GetBytes(line)), output, CancellationToken.None);
+        }
+        catch (TransformException)
+        {
+            // Nothing usable in the boxes yet, which is when an example is wanted most.
+            return line;
+        }
+
+        return Encoding.UTF8.GetString(output.WrittenSpan);
+    }
+
+    /// <summary>Examples of one recipe, or one kind of recipe, are not examples of another.</summary>
+    private void ForgetExamples()
+    {
+        Examples.Clear();
+        ExampleNote = null;
+        if (IsExampleSectionOpen)
+            StartExamplesAgain();
+    }
 
     public bool IgnoreCase
     {
@@ -558,6 +698,7 @@ public sealed class RecipeEditorViewModel : ObservableObject
     {
         this.loaded = recipe;
         LoadDraft(recipe);
+        ForgetExamples();
     }
 
     /// <summary>Puts <paramref name="recipe"/> in the fields without making it the saved state.</summary>
